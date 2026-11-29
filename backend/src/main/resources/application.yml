@@ -22,7 +22,10 @@ lab:
   jwt:
     secret: "lab-reservation-jwt-secret-key-change-me-in-production-0123456789"
     expire-hours: 12
+  gate:
+    key: "LAB-GATE-DEMO-KEY"
   credit:
     min-to-reserve: 60
     miss-penalty: 10
     overtime-penalty: 5
+    noshow-grace-minutes: 30

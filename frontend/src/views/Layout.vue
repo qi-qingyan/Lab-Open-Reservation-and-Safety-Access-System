@@ -10,6 +10,7 @@
         <el-menu-item v-if="store.isStaff" index="/review">预约审批</el-menu-item>
         <el-menu-item index="/exam">安全考试</el-menu-item>
         <el-menu-item index="/permits">准入凭证</el-menu-item>
+        <el-menu-item index="/gate">门禁核验</el-menu-item>
         <el-menu-item index="/usage">使用登记</el-menu-item>
         <el-menu-item index="/faults">故障报修</el-menu-item>
         <el-menu-item v-if="store.isAdmin" index="/admin">用户管理</el-menu-item>

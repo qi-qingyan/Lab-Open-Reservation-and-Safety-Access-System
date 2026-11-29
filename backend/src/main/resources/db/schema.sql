@@ -108,3 +108,15 @@ CREATE TABLE IF NOT EXISTS t_credit_log (
     reason VARCHAR(255),
     created_at DATETIME
 );
+CREATE TABLE IF NOT EXISTS t_access_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    permit_no VARCHAR(32),
+    user_id BIGINT,
+    lab_id BIGINT,
+    reservation_id BIGINT,
+    action VARCHAR(16) NOT NULL,
+    allowed TINYINT NOT NULL DEFAULT 0,
+    reason VARCHAR(255),
+    gate_key VARCHAR(64),
+    at DATETIME
+);

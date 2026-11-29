@@ -14,6 +14,7 @@ const routes = [
       { path: 'review', component: () => import('./views/Review.vue'), meta: { title: '预约审批', staff: true } },
       { path: 'exam', component: () => import('./views/Exam.vue'), meta: { title: '安全考试' } },
       { path: 'permits', component: () => import('./views/Permits.vue'), meta: { title: '准入凭证' } },
+      { path: 'gate', component: () => import('./views/Gate.vue'), meta: { title: '门禁核验' } },
       { path: 'usage', component: () => import('./views/Usage.vue'), meta: { title: '使用登记' } },
       { path: 'faults', component: () => import('./views/Faults.vue'), meta: { title: '故障报修' } },
       { path: 'admin', component: () => import('./views/Admin.vue'), meta: { title: '用户管理', admin: true } }

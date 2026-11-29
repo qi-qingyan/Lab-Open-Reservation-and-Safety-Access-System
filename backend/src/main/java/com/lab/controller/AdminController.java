@@ -6,6 +6,7 @@ import com.lab.common.Result;
 import com.lab.entity.User;
 import com.lab.mapper.UserMapper;
 import com.lab.service.CreditService;
+import com.lab.service.NoShowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,6 +20,7 @@ public class AdminController {
 
     private final UserMapper userMapper;
     private final CreditService creditService;
+    private final NoShowService noShowService;
 
     @GetMapping("/users")
     public Result<List<User>> users() {
@@ -47,5 +49,12 @@ public class AdminController {
         String reason = String.valueOf(body.getOrDefault("reason", "管理员调整"));
         int score = creditService.change(id, delta, reason);
         return Result.ok(Map.of("creditScore", score));
+    }
+    /** 手动触发爽约判定（答辩演示用） */
+    @PostMapping("/noshow/run")
+    public Result<Map<String, Object>> runNoShow() {
+        Permission.admin();
+        var handled = noShowService.runOnce();
+        return Result.ok(Map.of("handled", handled.size(), "detail", handled));
     }
 }

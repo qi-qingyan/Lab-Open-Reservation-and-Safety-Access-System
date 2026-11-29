@@ -1,6 +1,6 @@
 <template>
   <div>
-    <div class="toolbar"><h3 style="margin:0">用户管理</h3><el-button text @click="load">刷新</el-button></div>
+    <div class="toolbar"><h3 style="margin:0">用户管理</h3><span><el-button type="warning" plain @click="runNoShow">执行爽约判定</el-button><el-button text @click="load">刷新</el-button></span></div>
     <el-table :data="rows" stripe>
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="username" label="用户名" width="140" />
@@ -42,6 +42,14 @@ async function addCredit(row) {
   try {
     await http.post(`/admin/users/${row.id}/credit`, { delta: 5, reason: '管理员奖励' })
     ElMessage.success('信用分已调整')
+    await load()
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function runNoShow() {
+  try {
+    const r = await http.post('/admin/noshow/run', {})
+    ElMessage.success(`爽约判定完成，本次处理 ${r.handled} 条`)
     await load()
   } catch (e) { ElMessage.error(e.message) }
 }
