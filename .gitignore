@@ -30,3 +30,6 @@ frontend/.vite/
 # OS
 .DS_Store
 Thumbs.db
+
+# 运行截图
+screenshot-*.png
