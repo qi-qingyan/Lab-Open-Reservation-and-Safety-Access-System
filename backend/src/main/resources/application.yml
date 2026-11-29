@@ -1,0 +1,28 @@
+server:
+  port: 8080
+
+spring:
+  profiles:
+    active: local
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+lab:
+  jwt:
+    secret: "lab-reservation-jwt-secret-key-change-me-in-production-0123456789"
+    expire-hours: 12
+  credit:
+    min-to-reserve: 60
+    miss-penalty: 10
+    overtime-penalty: 5

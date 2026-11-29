@@ -1,5 +1,32 @@
-﻿__pycache__/
+﻿# Java / Maven
+backend/target/
+*.class
+*.jar
+
+# 运行时数据与日志
+backend/data/
+backend/run.log
+backend/run.err
+backend/vite.log
+backend/vite.err
+frontend/vite.log
+frontend/vite.err
+*.log
+
+# Python（归档原型）
+__pycache__/
 *.pyc
-data/lab.db
-data/.secret
-.venv/
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db

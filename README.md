@@ -1,122 +1,167 @@
-# 实验室开放预订与安全访问系统
+# 高校实验室开放预约与安全准入系统
 
-一个**零依赖**（纯 Python 标准库 + 原生前端）的实验室预订系统，覆盖「账号 → 实验室管理 → 预约 → 审批 → 安全测验 → 门禁核销 → 统计审计」的完整闭环，适合课程设计 / 实训答辩。
+> ⚠️ **自用声明**：本项目为个人学习与毕业设计用途，未经审计，请勿直接用于生产环境。详见 [DISCLAIMER.md](DISCLAIMER.md)。
 
-## 功能
+基于 **Vue 3 + Spring Boot 3** 的高校实验室开放预约与安全准入系统，围绕「**先培训、后准入、再预约**」的闭环设计，覆盖安全学习与考试、准入授权、仪器预约、使用登记、故障报修与信用约束。
 
-| 模块 | 说明 |
+## 功能闭环
+
+```
+安全考试 → 准入凭证(QR) → 预约(冲突检测+信用门槛) → 审批 → 签到/签退 → 机时统计
+                                                        ↓
+                                                  故障报修 / 违规扣分
+```
+
+| 模块 | 实现要点 |
 | --- | --- |
-| 账号与权限 | 学生 / 教师 / 管理员三种角色，PBKDF2 密码哈希，HMAC 签名 Cookie 会话 |
-| 实验室管理 | 管理员维护名称、位置、容量、开放时段、风险等级、是否需安全测验 |
-| 预约 | 选实验室 + 日期 + 时段，自动做**冲突检测**、开放时段校验、容量校验、30 分钟最小粒度 |
-| 审批 | 教师/管理员审批，不能审批自己的预约；通过后自动生成 **6 位准入码**（带有效期） |
-| 安全准入 | 高危实验室（risk_level=3 或勾选 need_quiz）**必须先通过安全测验**（80 分及格） |
-| 门禁核验 | 模拟闸机：核验准入码 → 记录进入；重复进入拦截；签退记录，超时可标记结束 |
-| 统计 | 今日预约、待审批、在室人数、今日拦截、各实验室预约量 |
-| 审计 | 所有关键操作留痕（登录、预约、审批、测验、门禁） |
+| 角色权限 | `STUDENT` / `TEACHER` / `ADMIN` / `DEPT` 四类，JWT + 拦截器统一鉴权 |
+| 安全学习与考试 | 题库 6 题，≥80 分通过，通过后**自动签发该实验室准入凭证**（有效期 30 天） |
+| 准入凭证 | 凭证号 + **ZXing 二维码**，门禁/扫码场景可直接使用 |
+| 仪器预约 | 开放时段校验、30 分钟最小粒度、**时段冲突检测**、容量上限、**信用分门槛** |
+| 审批 | 教师/管理员审批，不能自审；驳回、取消留痕 |
+| 使用登记 | 签到 / 签退，自动计算机时；超时签退**自动扣信用分** |
+| 信用分 | 默认 100 分，低于 60 分禁止预约；变更全部写入 `t_credit_log` |
+| 故障报修 | 学生提交 → 管理员处理/标记修复 |
+| 统计 | 今日预约、在室人数、待处理报修、各实验室预约量、近 14 天趋势、月度机时（ECharts） |
 
-## 启动
+## 技术栈
 
-```bash
-python db.py     # 首次初始化数据库（自动建表 + 种子数据）
-python app.py    # 默认 http://127.0.0.1:8000
+**后端**：JDK 17 · Spring Boot 3.3 · MyBatis-Plus 3.5 · MySQL 8.0（本地开发可切 H2）· JWT(jjwt) · BCrypt · ZXing
+**前端**：Vue 3 · Vue Router 4 · Element Plus · ECharts · Axios · Vite 5
+**工具**：Maven · Node.js 22 · IDEA / VS Code · Postman
+
+## 目录结构
+
+```
+lab-reservation/
+├── backend/                     Spring Boot 后端
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/lab/
+│       │   ├── common/          统一返回体、异常、全局处理
+│       │   ├── config/          Web/CORS/拦截器注册、MyBatis-Plus、种子数据
+│       │   ├── controller/      Auth/Lab/Exam/Permit/Reservation/Usage/Fault/Stats/Admin
+│       │   ├── dto/             请求响应对象
+│       │   ├── entity/          10 张表实体
+│       │   ├── mapper/          MyBatis-Plus Mapper
+│       │   ├── security/        JWT、当前用户、鉴权拦截器
+│       │   └── service/         业务逻辑
+│       └── resources/
+│           ├── application.yml / application-local.yml / application-mysql.yml
+│           └── db/schema.sql
+├── frontend/                    Vue 3 前端
+│   ├── src/views/               Login/Layout/Dashboard/Labs/Reservations/Review/Exam/Permits/Usage/Faults/Admin
+│   ├── src/api.js               Axios 封装 + JWT 注入 + 401 跳转
+│   └── vite.config.js           /api 代理到后端
+└── archive/python-prototype/    早期 Python 零依赖原型（保留作对比）
 ```
 
-可选参数：
+## 快速启动
+
+### 1. 后端（本地免装 MySQL）
 
 ```bash
-python app.py --host 0.0.0.0 --port 8080
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=local
+# 或：mvn -DskipTests package && java -jar target/lab-reservation-1.0.0.jar --spring.profiles.active=local
 ```
 
-**不需要 pip install 任何东西。**
+- 地址：http://127.0.0.1:8080
+- 本地档使用 **H2 文件库**（`backend/data/labdb`），首次启动自动建表并写入种子数据
+
+### 2. 后端（MySQL 8.0，答辩环境）
+
+```sql
+CREATE DATABASE lab_system DEFAULT CHARSET utf8mb4;
+```
+
+```bash
+mysql -uroot -p lab_system < backend/src/main/resources/db/schema.sql
+mvn spring-boot:run -Dspring-boot.run.profiles=mysql
+```
+
+`application-mysql.yml` 里改用户名/密码；`t_lab`、`t_exam_question`、默认账号仍由 `DataInitializer` 首次启动写入。
+
+### 3. 前端
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://127.0.0.1:5173，/api 自动代理到 8080
+npm run build      # 产出 dist/
+```
+
+后端端口不是 8080 时：
+
+```bash
+VITE_API_TARGET=http://127.0.0.1:8090 npm run dev
+```
 
 ## 默认账号
 
 | 用户名 | 密码 | 角色 |
 | --- | --- | --- |
 | `admin` | `admin123` | 管理员 |
+| `dept` | `dept123` | 院系管理员 |
 | `teacher` | `teacher123` | 教师 |
 | `student` | `student123` | 学生 |
 
-> 生产/演示环境请用环境变量覆盖：`LAB_DEFAULT_ADMIN_PASSWORD`、`LAB_DEFAULT_TEACHER_PASSWORD`、`LAB_DEFAULT_STUDENT_PASSWORD`。
+首次启动由 `DataInitializer` 自动创建（BCrypt 加密存储）。
 
-## 目录结构
-
-```
-lab-reservation/
-├── app.py              # HTTP 服务 + 路由 + 业务逻辑
-├── db.py               # 建表、种子数据（实验室 / 题库 / 默认账号）
-├── auth.py             # PBKDF2 密码哈希 + HMAC 会话
-├── static/
-│   ├── index.html      # 单页界面
-│   ├── style.css
-│   └── app.js          # 前端逻辑（fetch 调 API）
-├── tests/
-│   └── test_api.py     # 17 项接口冒烟测试
-└── data/               # 运行时生成（lab.db / .secret），不入库
-```
-
-## 关键业务规则
-
-1. **不能预约过去**，最多提前 30 天，单次至少 30 分钟，必须在实验室开放时段内。
-2. **同一实验室同一天时段不能重叠**（pending / approved 都算占用）。
-3. **时段人数上限** = 实验室容量。
-4. **高危实验室**：预约前必须通过安全测验（80 分及格），否则返回 403。
-5. **审批通过**才生成准入码，有效期到 `结束时间 + 30 分钟`。
-6. **门禁**：错误码 / 过期码 → 拒绝并记日志；已在室内 → 重复进入拦截。
-
-## API 一览
+## 核心接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/register` | 注册（student/teacher） |
-| POST | `/api/login` / `/api/logout` | 登录 / 退出 |
-| GET | `/api/me` | 当前用户 |
-| GET/POST | `/api/labs` | 实验室列表 / 新增（admin） |
-| PATCH | `/api/labs/<id>` | 修改实验室（admin） |
-| GET | `/api/reservations?scope=mine\|pending\|all` | 预约列表 |
-| POST | `/api/reservations` | 提交预约 |
-| POST | `/api/reservations/<id>/decision` | 审批 `{action: approve\|reject}` |
-| POST | `/api/reservations/<id>/cancel` | 取消 |
-| GET | `/api/quiz?lab_id=` | 取题 |
-| POST | `/api/quiz/submit` | 交卷 `{lab_id, answers}` |
-| POST | `/api/gate/verify` | 门禁核验 `{code}` |
-| POST | `/api/gate/exit` | 签退 `{code}` |
-| GET | `/api/stats` | 统计（teacher/admin） |
-| GET | `/api/audit` | 审计（admin） |
+| POST | `/api/auth/login` `/api/auth/register` | 登录 / 注册 |
+| GET | `/api/auth/me` | 当前用户（含信用分） |
+| GET/POST/PUT/DELETE | `/api/labs` `/api/labs/{id}` | 实验室管理（管理员） |
+| GET | `/api/exam/questions` | 安全考试题库 |
+| POST | `/api/exam/submit` | 交卷，≥80 分签发准入凭证 |
+| GET | `/api/permits` | 我的准入凭证 |
+| GET | `/api/permits/{permitNo}/qrcode` | **凭证二维码 PNG** |
+| POST/GET | `/api/reservations` | 提交预约 / 查询（mine·pending·all） |
+| POST | `/api/reservations/{id}/decision` | 审批 `{action: approve\|reject}` |
+| POST | `/api/reservations/{id}/cancel` | 取消预约 |
+| POST | `/api/usage/checkin` `/api/usage/checkout` | 签到 / 签退（计机时、超时扣分） |
+| POST/GET | `/api/faults` | 报修提交 / 列表 |
+| POST | `/api/faults/{id}/handle` | 处理报修（教师/管理员） |
+| GET | `/api/stats/overview\|labs\|trend\|hours` | 统计（教师/管理员） |
+| GET/POST | `/api/admin/users` `/api/admin/users/{id}/credit` | 用户管理、信用分调整 |
 
-## 测试
+统一返回体：`{ code, message, data }`，`code=0` 为成功；异常按业务码返回 400/401/403/404/409。
 
-先启动服务，再跑：
+## 数据库设计（10 张表）
 
-```bash
-python app.py --port 8077
-python tests/test_api.py      # 默认连 127.0.0.1:8077
-```
+| 表 | 说明 |
+| --- | --- |
+| `t_user` | 用户（角色、院系、信用分、状态、逻辑删除） |
+| `t_lab` | 实验室（容量、开放时段、风险等级、是否需考试） |
+| `t_equipment` | 仪器设备（所属实验室、型号、数量、状态） |
+| `t_exam_question` | 安全考试题库（选项 JSON、正确答案、风险等级） |
+| `t_exam_record` | 考试记录（分数、是否通过） |
+| `t_access_permit` | 准入凭证（凭证号、状态、有效期） |
+| `t_reservation` | 预约（时段、状态、审批人、用途） |
+| `t_usage_record` | 使用登记（签到/签退、时长、是否超时） |
+| `t_fault_report` | 故障报修（描述、状态、处理说明） |
+| `t_credit_log` | 信用分变更流水 |
 
-覆盖：登录、权限隔离、冲突检测、开放时段、安全测验准入、审批生成准入码、门禁拒绝、统计与审计权限。
+## 已验证（本地实测）
 
-## 设计取舍
+| 项 | 结果 |
+| --- | --- |
+| 后端编译打包 | ✅ `mvn package` 通过，产出 31.9 MB 可执行 jar |
+| 服务启动 | ✅ H2 档启动成功，健康检查 `{"status":"UP"}` |
+| 接口联调 | ✅ 11 项全通过：登录、取题（83 分通过）、签发凭证、提交预约、冲突 409、超时段 400、学生自审 403、教师审批、签到、签退、统计、越权 403、二维码 PNG |
+| 前端构建 | ✅ `npm run build` 通过（dist 约 2.5 MB） |
+| 前后端联调 | ✅ Vite 代理 `/api` 正常，经代理登录返回 TEACHER |
 
-- **不用框架**：标准库 `http.server` + `sqlite3`，避免答辩环境装不上依赖。
-- **单进程**：`ThreadingHTTPServer` 足够课堂/实验场景；高并发应换 WSGI/ASGI。
-- **会话用签名 Cookie**：无需服务端 session 表，重启不掉登录（密钥在 `data/.secret`）。
-- **准入码 6 位**：便于门禁键盘输入；真实场景应换成带时效的二维码/JWT。
+## 待补充（答辩前建议）
 
-## 自用声明
-
-> **本项目仅供个人学习、课程设计与技术研究使用，未经审计，请勿直接用于生产环境。**
-
-具体说明：
-
-1. **非生产级**。代码面向学习与演示，未做压力测试、渗透测试与高可用设计；默认密码、明文 HTTP、6 位准入码等设计**不适合真实门禁场景**。若要投入实际使用，必须至少补上：HTTPS、强密码策略、真实身份认证（对接学校统一认证）、操作留痕与备份、并发与容灾。
-2. **自担风险**。作者不对因使用本项目造成的任何直接或间接损失负责，包括但不限于数据丢失、系统不可用、门禁误放行、安全事故。
-3. **数据合规**。若接入真实学生信息、门禁记录等数据，请自行确保符合《个人信息保护法》《数据安全法》及所在单位的管理规定；本项目默认使用 SQLite 本地存储，不做任何数据外传。
-4. **不用于商业用途**。不得将本项目或其修改版用于盈利、对外销售或未授权的大规模部署。
-5. **仅限授权环境**。请在你自己拥有或已获授权的设备、网络与实验环境中运行；不要用它去访问、控制或影响他人的系统与设备。
-6. **二次分发**。转载或二次分发时请保留本声明与许可证原文。
-
-如用于课程提交，本声明同样适用：允许在课程范围内演示与评分，不构成任何形式的可用性担保。
+1. 门禁硬件对接：目前凭证二维码已可生成，可加一个 `POST /api/gate/scan` 供闸机调用核验
+2. 爽约判定：定时任务扫描「已批准但未签到」自动记 `MISSED` 并扣分
+3. 用户端密码修改、找回密码
+4. 操作日志表（audit）与数据导出（Excel）
+5. 单元测试（JUnit 5 + Mockito）
 
 ## 许可
 

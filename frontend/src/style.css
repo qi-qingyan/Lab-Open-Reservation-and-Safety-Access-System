@@ -1,0 +1,14 @@
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  background: #f5f7fa;
+  color: #1f2d3d;
+}
+.page-title { font-size: 18px; font-weight: 600; margin: 0 0 16px; }
+.card { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.grid { display: grid; gap: 14px; }
+.grid-4 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.stat-num { font-size: 26px; font-weight: 650; color: #409eff; }
+.stat-label { color: #8a94a6; font-size: 13px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.muted { color: #8a94a6; font-size: 12.5px; }
