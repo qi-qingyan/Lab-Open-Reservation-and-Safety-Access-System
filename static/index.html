@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实验室开放预订与安全访问系统</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <strong>实验室开放预订与安全访问系统</strong>
+    <span class="tag">Lab Reservation &amp; Access</span>
+  </div>
+  <div class="who" id="who">
+    <span id="whoText">未登录</span>
+    <button class="btn ghost" id="logoutBtn" hidden>退出</button>
+  </div>
+</header>
+
+<main>
+  <!-- 登录 -->
+  <section id="view-auth" class="view">
+    <div class="grid two">
+      <div class="card">
+        <h2>登录</h2>
+        <label>用户名 <input id="loginUser" autocomplete="username" placeholder="admin"></label>
+        <label>密码 <input id="loginPass" type="password" autocomplete="current-password" placeholder="admin123"></label>
+        <button class="btn primary" id="loginBtn">登录</button>
+        <p class="hint">默认账号：admin/admin123 · teacher/teacher123 · student/student123</p>
+      </div>
+      <div class="card">
+        <h2>注册（学生 / 教师）</h2>
+        <label>用户名 <input id="regUser" placeholder="字母数字下划线，3~32 位"></label>
+        <label>姓名 <input id="regName" placeholder="用于显示"></label>
+        <label>密码 <input id="regPass" type="password" placeholder="至少 6 位"></label>
+        <label>角色
+          <select id="regRole">
+            <option value="student">学生</option>
+            <option value="teacher">教师</option>
+          </select>
+        </label>
+        <button class="btn" id="regBtn">注册并登录</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 主界面 -->
+  <section id="view-app" class="view" hidden>
+    <nav class="tabs">
+      <button class="tab active" data-tab="labs">实验室</button>
+      <button class="tab" data-tab="reserve">预约</button>
+      <button class="tab" data-tab="mine">我的预约</button>
+      <button class="tab admin-only" data-tab="review" hidden>审批</button>
+      <button class="tab" data-tab="quiz">安全测验</button>
+      <button class="tab" data-tab="gate">门禁核验</button>
+      <button class="tab admin-only" data-tab="stats" hidden>统计</button>
+      <button class="tab admin-only" data-tab="audit" hidden>审计</button>
+    </nav>
+
+    <!-- 实验室 -->
+    <div class="panel" id="tab-labs">
+      <div class="row between">
+        <h2>实验室列表</h2>
+        <button class="btn admin-only" id="newLabBtn" hidden>＋ 新增实验室</button>
+      </div>
+      <div id="labList" class="list"></div>
+      <div id="labForm" class="card" hidden>
+        <h3>新增实验室</h3>
+        <div class="grid two">
+          <label>名称 <input id="labName" placeholder="如 网络安全实验室"></label>
+          <label>位置 <input id="labLocation" placeholder="如 3F-301"></label>
+          <label>容量 <input id="labCapacity" type="number" value="20" min="1"></label>
+          <label>风险等级
+            <select id="labRisk"><option value="1">1 普通</option><option value="2">2 中危</option><option value="3">3 高危</option></select>
+          </label>
+          <label>开放开始 <input id="labFrom" value="08:00" placeholder="HH:MM"></label>
+          <label>开放结束 <input id="labTo" value="22:00" placeholder="HH:MM"></label>
+        </div>
+        <label class="inline"><input type="checkbox" id="labQuiz"> 预约前必须通过安全测验</label>
+        <div class="actions">
+          <button class="btn primary" id="saveLabBtn">保存</button>
+          <button class="btn ghost" id="cancelLabBtn">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 预约 -->
+    <div class="panel" id="tab-reserve" hidden>
+      <h2>提交预约</h2>
+      <div class="card">
+        <div class="grid two">
+          <label>实验室 <select id="resLab"></select></label>
+          <label>日期 <input id="resDay" type="date"></label>
+          <label>开始 <input id="resStart" type="time" value="14:00"></label>
+          <label>结束 <input id="resEnd" type="time" value="16:00"></label>
+        </div>
+        <label>用途 <input id="resPurpose" placeholder="如 网络实验课练习"></label>
+        <button class="btn primary" id="resSubmitBtn">提交预约</button>
+        <p class="hint">规则：不能预约过去、最多 30 天内、至少 30 分钟、需在开放时段内、同实验室时段不能重叠；高危实验室需先通过安全测验。</p>
+      </div>
+    </div>
+
+    <!-- 我的预约 -->
+    <div class="panel" id="tab-mine" hidden>
+      <div class="row between">
+        <h2>我的预约</h2>
+        <button class="btn ghost" id="refreshMine">刷新</button>
+      </div>
+      <div id="mineList" class="list"></div>
+    </div>
+
+    <!-- 审批 -->
+    <div class="panel" id="tab-review" hidden>
+      <div class="row between">
+        <h2>待审批预约</h2>
+        <button class="btn ghost" id="refreshPending">刷新</button>
+      </div>
+      <div id="pendingList" class="list"></div>
+    </div>
+
+    <!-- 安全测验 -->
+    <div class="panel" id="tab-quiz" hidden>
+      <h2>安全知识测验</h2>
+      <div class="card">
+        <label>针对实验室 <select id="quizLab"></select></label>
+        <button class="btn" id="loadQuizBtn">开始答题</button>
+        <p class="hint">共 5 题，正确率 ≥ 80% 视为通过；通过后才能预约要求测验的实验室。</p>
+      </div>
+      <form id="quizForm" class="card" hidden></form>
+    </div>
+
+    <!-- 门禁 -->
+    <div class="panel" id="tab-gate" hidden>
+      <h2>门禁核验（模拟闸机）</h2>
+      <div class="grid two">
+        <div class="card">
+          <h3>进入</h3>
+          <label>准入码 <input id="gateCode" maxlength="6" inputmode="numeric" placeholder="6 位数字"></label>
+          <button class="btn primary" id="gateEnterBtn">核验进入</button>
+        </div>
+        <div class="card">
+          <h3>签退</h3>
+          <label>准入码 <input id="exitCode" maxlength="6" inputmode="numeric" placeholder="6 位数字"></label>
+          <button class="btn" id="gateExitBtn">签退离开</button>
+        </div>
+      </div>
+      <div id="gateResult" class="card result" hidden></div>
+    </div>
+
+    <!-- 统计 -->
+    <div class="panel" id="tab-stats" hidden>
+      <div class="row between"><h2>运行统计</h2><button class="btn ghost" id="refreshStats">刷新</button></div>
+      <div id="statsCards" class="grid stats"></div>
+      <div class="card"><h3>各实验室预约量</h3><div id="statsLabs"></div></div>
+    </div>
+
+    <!-- 审计 -->
+    <div class="panel" id="tab-audit" hidden>
+      <div class="row between"><h2>操作审计（最近 100 条）</h2><button class="btn ghost" id="refreshAudit">刷新</button></div>
+      <div id="auditList" class="list"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
