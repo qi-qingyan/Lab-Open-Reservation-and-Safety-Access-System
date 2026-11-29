@@ -36,6 +36,10 @@ public class GateService {
     private final AccessLogMapper accessLogMapper;
     private final UserMapper userMapper;
     private final LabMapper labMapper;
+    private final CreditService creditService;
+
+    @Value("${lab.credit.overtime-penalty:5}")
+    private int overtimePenalty;
 
     @Value("${lab.gate.key:LAB-GATE-DEMO-KEY}")
     private String gateKey;
@@ -130,6 +134,71 @@ public class GateService {
                 "usageId", u.getId());
     }
 
+
+    /** 离场刷卡：关闭进行中的使用记录，计算机时，超时扣分 */
+    @Transactional
+    public Map<String, Object> exit(String permitNo, String providedKey, String gateName) {
+        if (providedKey == null || !providedKey.equals(gateKey)) {
+            throw new BizException(403, "门禁设备密钥无效");
+        }
+        if (permitNo == null || permitNo.isBlank()) {
+            throw new BizException(400, "凭证号不能为空");
+        }
+        AccessPermit permit = permitLookup.findByNo(permitNo.trim());
+        if (permit == null) {
+            return deny(null, null, permitNo, "凭证不存在", gateName);
+        }
+        UsageRecord open = usageMapper.selectOne(new LambdaQueryWrapper<UsageRecord>()
+                .eq(UsageRecord::getUserId, permit.getUserId())
+                .eq(UsageRecord::getLabId, permit.getLabId())
+                .eq(UsageRecord::getStatus, "OPEN")
+                .orderByDesc(UsageRecord::getId)
+                .last("limit 1"));
+        if (open == null) {
+            return deny(permit.getUserId(), permit.getLabId(), permitNo, "没有进行中的使用记录", gateName);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        open.setCheckoutAt(now);
+        int mins = (int) java.time.Duration.between(open.getCheckinAt(), now).toMinutes();
+        open.setMinutes(mins);
+        open.setStatus("CLOSED");
+
+        Reservation r = reservationMapper.selectById(open.getReservationId());
+        boolean overtime = false;
+        if (r != null) {
+            int endMin = Integer.parseInt(r.getEndTime().split(":")[0]) * 60 + Integer.parseInt(r.getEndTime().split(":")[1]);
+            int nowMin = now.getHour() * 60 + now.getMinute();
+            if (r.getReserveDate().equals(now.toLocalDate().toString()) && nowMin > endMin) {
+                overtime = true;
+                open.setOvertime(1);
+                creditService.change(open.getUserId(), -overtimePenalty, "超时离场，扣除信用分");
+            }
+            r.setStatus("FINISHED");
+            reservationMapper.updateById(r);
+        }
+        usageMapper.updateById(open);
+
+        AccessLog log = new AccessLog();
+        log.setPermitNo(permitNo);
+        log.setUserId(permit.getUserId());
+        log.setLabId(permit.getLabId());
+        log.setReservationId(open.getReservationId());
+        log.setAction("EXIT");
+        log.setAllowed(1);
+        log.setReason(overtime ? "离场成功（超时）" : "离场成功");
+        log.setGateKey(gateName);
+        log.setAt(now);
+        accessLogMapper.insert(log);
+
+        User user = userMapper.selectById(permit.getUserId());
+        return Map.of(
+                "allowed", true,
+                "reason", overtime ? "离场成功（超时已扣分）" : "离场成功",
+                "userName", user == null ? "" : user.getRealName(),
+                "minutes", mins,
+                "overtime", overtime);
+    }
     private Map<String, Object> deny(Long userId, Long labId, String permitNo, String reason, String gateName) {
         AccessLog log = new AccessLog();
         log.setPermitNo(permitNo);

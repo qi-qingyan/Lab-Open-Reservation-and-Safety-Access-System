@@ -13,12 +13,16 @@
         <el-form-item label="设备密钥">
           <el-input v-model="gateKey" style="width:200px" show-password />
         </el-form-item>
-        <el-form-item><el-button type="primary" :loading="loading" @click="scan">模拟刷卡</el-button></el-form-item>
+        <el-form-item><el-button type="primary" :loading="loading" @click="scan">模拟进入</el-button><el-button type="warning" plain :loading="loading" @click="exit">模拟离场</el-button></el-form-item>
       </el-form>
 
       <el-alert v-if="result" :type="result.allowed ? 'success' : 'error'" :closable="false" show-icon>
         <template #title>{{ result.allowed ? '✅ 放行' : '⛔ 拒绝' }}</template>
-        <div v-if="result.allowed">
+        <div v-if="result.allowed && result.mode === 'exit'">
+          用户：{{ result.userName }} ｜ 本次机时：{{ result.minutes }} 分钟
+          <span v-if="result.overtime">（超时，已扣信用分）</span>
+        </div>
+        <div v-else-if="result.allowed">
           用户：{{ result.userName }} ｜ 实验室：{{ result.labName }} ｜ 时段：{{ result.slot }}
           ｜ 已自动签到（登记 ID {{ result.usageId }}）
         </div>
@@ -56,6 +60,22 @@ const gateKey = ref(localStorage.getItem('lab_gate_key') || 'LAB-GATE-DEMO-KEY')
 const loading = ref(false)
 const result = ref(null)
 const logs = ref([])
+
+async function exit() {
+  loading.value = true
+  try {
+    localStorage.setItem('lab_gate_key', gateKey.value)
+    const r = await http.post('/gate/exit', { permitNo: permitNo.value.trim() }, {
+      headers: { 'X-Gate-Key': gateKey.value, 'X-Gate-Name': gateName.value }
+    })
+    result.value = { ...r, mode: 'exit' }
+    if (store.isStaff) await loadLogs()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    loading.value = false
+  }
+}
 
 async function scan() {
   loading.value = true
