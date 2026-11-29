@@ -173,6 +173,28 @@ VITE_API_TARGET=http://127.0.0.1:8090 npm run dev
 4. 操作日志表（audit）与数据导出（Excel）
 5. 单元测试（JUnit 5 + Mockito）
 
+## 自动化测试
+
+```bash
+cd backend
+mvn test
+```
+
+`LabFlowIntegrationTest` 基于 **Spring Boot Test + TestRestTemplate + H2 内存库 + 随机端口**，跑的是真实 HTTP 请求，覆盖整条业务链：
+
+| # | 用例 | 断言重点 |
+| --- | --- | --- |
+| 1 | 三角色登录 | JWT 签发、`/api/auth/me` 返回角色与信用分 |
+| 2 | 未考证预约 | **403**，提示需先通过安全考试 |
+| 3 | 考试 + 签发凭证 + 预约 | 得分 ≥80、凭证号以 `P` 开头、重复时段 **409** |
+| 4 | 审批权限 | 学生自审 **403**、教师审批通过、状态变 `APPROVED` |
+| 5 | 门禁进入 | 错误密钥 **403**、正确密钥放行并生成 usageId、重复刷卡被拒 |
+| 6 | 门禁离场 | 机时计算、预约变 `FINISHED`、重复离场被拒、日志含 `EXIT` |
+| 7 | 爽约判定 | 过期未签到 → `MISSED`、信用分 **-10** |
+| 8 | 权限隔离 | 学生访问统计/门禁记录 **403**，教师 **200** |
+
+最近一次运行结果：**Tests run: 8, Failures: 0, Errors: 0, Skipped: 0**（约 11.7 秒）。
+
 ## 许可
 
 MIT

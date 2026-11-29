@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:labtest;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+
+lab:
+  jwt:
+    secret: "test-secret-key-0123456789-0123456789-0123456789"
+    expire-hours: 2
+  gate:
+    key: "TEST-GATE-KEY"
+  credit:
+    min-to-reserve: 60
+    miss-penalty: 10
+    overtime-penalty: 5
+    noshow-grace-minutes: 30
+
+logging:
+  level:
+    com.lab: INFO

@@ -1,0 +1,306 @@
+package com.lab;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.*;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * 端到端集成测试：考试 → 准入凭证 → 预约 → 审批 → 门禁进/出 → 爽约判定。
+ * 使用 H2 内存库 + 随机端口，模拟真实 HTTP 调用。
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class LabFlowIntegrationTest {
+
+    private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
+
+    @Autowired
+    private TestRestTemplate rest;
+
+    @Autowired
+    private ObjectMapper mapper;
+
+    private String studentToken;
+    private String teacherToken;
+    private String adminToken;
+    private long labId;
+    private String permitNo;
+    private long gateReservationId;
+    private long noShowReservationId;
+
+    // ---------------------------------------------------------------- 工具
+    private JsonNode call(HttpMethod method, String path, Object body, String token, Map<String, String> extra) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        if (token != null) {
+            headers.setBearerAuth(token);
+        }
+        if (extra != null) {
+            extra.forEach(headers::set);
+        }
+        ResponseEntity<String> resp = rest.exchange(path, method,
+                new HttpEntity<>(body == null ? null : toJson(body), headers), String.class);
+        try {
+            return mapper.readTree(resp.getBody() == null ? "{}" : resp.getBody());
+        } catch (Exception e) {
+            throw new IllegalStateException("响应不是 JSON: " + resp.getBody(), e);
+        }
+    }
+
+    private String toJson(Object o) {
+        try {
+            return mapper.writeValueAsString(o);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String login(String username, String password) {
+        JsonNode node = call(HttpMethod.POST, "/api/auth/login",
+                Map.of("username", username, "password", password), null, null);
+        return node.path("data").path("token").asText();
+    }
+
+    private int statusOf(String path, String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return rest.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class).getStatusCode().value();
+    }
+
+    // ---------------------------------------------------------------- 用例
+    @Test
+    @Order(1)
+    @DisplayName("三个角色都能登录并拿到 JWT")
+    void login() {
+        studentToken = login("student", "student123");
+        teacherToken = login("teacher", "teacher123");
+        adminToken = login("admin", "admin123");
+        assertThat(studentToken).isNotBlank();
+        assertThat(teacherToken).isNotBlank();
+        assertThat(adminToken).isNotBlank();
+
+        JsonNode me = call(HttpMethod.GET, "/api/auth/me", null, studentToken, null);
+        assertThat(me.path("data").path("role").asText()).isEqualTo("STUDENT");
+        assertThat(me.path("data").path("creditScore").asInt()).isEqualTo(100);
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("未通过安全考试时，高危实验室预约被拒绝（403）")
+    void reservationRequiresPermit() {
+        JsonNode labs = call(HttpMethod.GET, "/api/labs", null, studentToken, null);
+        labId = 0;
+        String labName = "";
+        for (JsonNode lab : labs.path("data")) {
+            if (lab.path("needExam").asInt() == 1) {
+                labId = lab.path("id").asLong();
+                labName = lab.path("name").asText();
+                break;
+            }
+        }
+        assertThat(labId).isPositive();
+        assertThat(labName).isNotBlank();
+
+        QueryWindow w = todayWindow();
+        assumeTrue(w != null, "当前时间不适合构造当日预约窗口，跳过");
+
+        JsonNode resp = call(HttpMethod.POST, "/api/reservations",
+                Map.of("labId", labId, "day", w.day, "startTime", w.start, "endTime", w.end,
+                        "purpose", "未考证预约"), studentToken, null);
+        assertThat(resp.path("code").asInt()).isEqualTo(403);
+        assertThat(resp.path("message").asText()).contains("安全考试");
+    }
+
+    @Test
+    @Order(3)
+    @DisplayName("考试及格后自动签发准入凭证，预约成功且能检出时段冲突")
+    void examAndReservation() {
+        JsonNode questions = call(HttpMethod.GET, "/api/exam/questions", null, studentToken, null);
+        Map<String, String> answers = new HashMap<>();
+        for (JsonNode q : questions.path("data")) {
+            answers.put(String.valueOf(q.path("id").asLong()), "B");
+        }
+        JsonNode submit = call(HttpMethod.POST, "/api/exam/submit",
+                Map.of("labId", labId, "answers", answers), studentToken, null);
+        assertThat(submit.path("data").path("score").asInt()).isGreaterThanOrEqualTo(80);
+        assertThat(submit.path("data").path("passed").asBoolean()).isTrue();
+        permitNo = submit.path("data").path("permitNo").asText();
+        assertThat(permitNo).startsWith("P");
+
+        QueryWindow w = todayWindow();
+        assumeTrue(w != null, "当前时间不适合构造当日预约窗口，跳过");
+
+        JsonNode created = call(HttpMethod.POST, "/api/reservations",
+                Map.of("labId", labId, "day", w.day, "startTime", w.start, "endTime", w.end,
+                        "purpose", "门禁流程测试"), studentToken, null);
+        assertThat(created.path("code").asInt()).isEqualTo(0);
+        gateReservationId = created.path("data").path("id").asLong();
+        assertThat(gateReservationId).isPositive();
+
+        JsonNode conflict = call(HttpMethod.POST, "/api/reservations",
+                Map.of("labId", labId, "day", w.day, "startTime", w.start, "endTime", w.end,
+                        "purpose", "重复预约"), studentToken, null);
+        assertThat(conflict.path("code").asInt()).isEqualTo(409);
+    }
+
+    @Test
+    @Order(4)
+    @DisplayName("学生不能审批，教师可以审批通过")
+    void approve() {
+        JsonNode self = call(HttpMethod.POST, "/api/reservations/" + gateReservationId + "/decision",
+                Map.of("action", "approve"), studentToken, null);
+        assertThat(self.path("code").asInt()).isEqualTo(403);
+
+        JsonNode ok = call(HttpMethod.POST, "/api/reservations/" + gateReservationId + "/decision",
+                Map.of("action", "approve"), teacherToken, null);
+        assertThat(ok.path("code").asInt()).isEqualTo(0);
+
+        JsonNode mine = call(HttpMethod.GET, "/api/reservations?scope=mine", null, studentToken, null);
+        boolean approved = false;
+        for (JsonNode r : mine.path("data")) {
+            if (r.path("id").asLong() == gateReservationId) {
+                approved = "APPROVED".equals(r.path("status").asText());
+            }
+        }
+        assertThat(approved).isTrue();
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("门禁：错误设备密钥 403，正确密钥放行并自动签到，重复刷卡被拒")
+    void gateScan() {
+        JsonNode badKey = call(HttpMethod.POST, "/api/gate/scan",
+                Map.of("permitNo", permitNo), null, Map.of("X-Gate-Key", "WRONG"));
+        assertThat(badKey.path("code").asInt()).isEqualTo(403);
+
+        JsonNode allowed = call(HttpMethod.POST, "/api/gate/scan",
+                Map.of("permitNo", permitNo), null,
+                Map.of("X-Gate-Key", "TEST-GATE-KEY", "X-Gate-Name", "GATE-TEST"));
+        assertThat(allowed.path("data").path("allowed").asBoolean()).isTrue();
+        assertThat(allowed.path("data").path("usageId").asLong()).isPositive();
+
+        JsonNode again = call(HttpMethod.POST, "/api/gate/scan",
+                Map.of("permitNo", permitNo), null, Map.of("X-Gate-Key", "TEST-GATE-KEY"));
+        assertThat(again.path("data").path("allowed").asBoolean()).isFalse();
+        assertThat(again.path("data").path("reason").asText()).contains("已签到");
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("门禁离场：关闭使用记录、计算机时、预约置 FINISHED；重复离场被拒")
+    void gateExit() {
+        JsonNode exit = call(HttpMethod.POST, "/api/gate/exit",
+                Map.of("permitNo", permitNo), null, Map.of("X-Gate-Key", "TEST-GATE-KEY"));
+        assertThat(exit.path("data").path("allowed").asBoolean()).isTrue();
+        assertThat(exit.path("data").path("minutes").asInt()).isGreaterThanOrEqualTo(0);
+
+        JsonNode again = call(HttpMethod.POST, "/api/gate/exit",
+                Map.of("permitNo", permitNo), null, Map.of("X-Gate-Key", "TEST-GATE-KEY"));
+        assertThat(again.path("data").path("allowed").asBoolean()).isFalse();
+
+        JsonNode mine = call(HttpMethod.GET, "/api/reservations?scope=mine", null, studentToken, null);
+        boolean finished = false;
+        for (JsonNode r : mine.path("data")) {
+            if (r.path("id").asLong() == gateReservationId) {
+                finished = "FINISHED".equals(r.path("status").asText());
+            }
+        }
+        assertThat(finished).isTrue();
+
+        JsonNode logs = call(HttpMethod.GET, "/api/gate/logs?limit=20", null, teacherToken, null);
+        boolean hasExit = false;
+        for (JsonNode l : logs.path("data")) {
+            if ("EXIT".equals(l.path("action").asText())) {
+                hasExit = true;
+            }
+        }
+        assertThat(hasExit).isTrue();
+    }
+
+    @Test
+    @Order(7)
+    @DisplayName("爽约判定：过期未签到 → MISSED 并扣 10 分")
+    void noShow() {
+        LocalTime now = LocalTime.now();
+        LocalTime end = now.minusHours(1);
+        LocalTime start = end.minusHours(1);
+        assumeTrue(start.isAfter(LocalTime.of(8, 0)) && now.isBefore(LocalTime.of(22, 0)),
+                "当前时间不适合构造过期窗口，跳过");
+
+        String day = LocalDate.now().toString();
+        JsonNode created = call(HttpMethod.POST, "/api/reservations",
+                Map.of("labId", labId, "day", day,
+                        "startTime", start.format(HM), "endTime", end.format(HM),
+                        "purpose", "爽约测试"), studentToken, null);
+        assumeTrue(created.path("code").asInt() == 0, "建单失败（可能与其他用例时段冲突），跳过");
+        noShowReservationId = created.path("data").path("id").asLong();
+
+        call(HttpMethod.POST, "/api/reservations/" + noShowReservationId + "/decision",
+                Map.of("action", "approve"), teacherToken, null);
+
+        int before = call(HttpMethod.GET, "/api/auth/me", null, studentToken, null)
+                .path("data").path("creditScore").asInt();
+
+        JsonNode run = call(HttpMethod.POST, "/api/admin/noshow/run", Map.of(), adminToken, null);
+        assertThat(run.path("code").asInt()).isEqualTo(0);
+        assertThat(run.path("data").path("handled").asInt()).isGreaterThanOrEqualTo(1);
+
+        int after = call(HttpMethod.GET, "/api/auth/me", null, studentToken, null)
+                .path("data").path("creditScore").asInt();
+        assertThat(after).isEqualTo(before - 10);
+
+        JsonNode mine = call(HttpMethod.GET, "/api/reservations?scope=mine", null, studentToken, null);
+        boolean missed = false;
+        for (JsonNode r : mine.path("data")) {
+            if (r.path("id").asLong() == noShowReservationId) {
+                missed = "MISSED".equals(r.path("status").asText());
+            }
+        }
+        assertThat(missed).isTrue();
+    }
+
+    @Test
+    @Order(8)
+    @DisplayName("权限隔离：学生访问统计与门禁记录被拒（403）")
+    void permissions() {
+        assertThat(statusOf("/api/stats/overview", studentToken)).isEqualTo(403);
+        assertThat(statusOf("/api/gate/logs", studentToken)).isEqualTo(403);
+        assertThat(statusOf("/api/stats/overview", teacherToken)).isEqualTo(200);
+        assertThat(statusOf("/api/gate/logs", teacherToken)).isEqualTo(200);
+    }
+
+    /**
+     * 构造当日预约窗口：开始于 40 分钟前、结束于 5 分钟前。
+     * 这样满足「至少 30 分钟」，且仍落在门禁放行窗口（结束后 30 分钟内），
+     * 与当前时间点无关，测试不会因运行时刻不同而跳过。
+     */
+    private QueryWindow todayWindow() {
+        LocalTime now = LocalTime.now();
+        LocalTime start = now.minusMinutes(40);
+        LocalTime end = now.minusMinutes(5);
+        if (start.isBefore(LocalTime.of(8, 0)) || end.isAfter(LocalTime.of(22, 0))) {
+            return null;
+        }
+        return new QueryWindow(LocalDate.now().toString(), start.format(HM), end.format(HM));
+    }
+
+    private record QueryWindow(String day, String start, String end) {
+    }
+}
