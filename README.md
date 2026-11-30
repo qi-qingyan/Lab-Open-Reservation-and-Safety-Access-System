@@ -85,7 +85,7 @@ lab-reservation/
 
 停止：双击 **`停止系统.bat`**（或任务管理器结束 `javaw.exe`）。
 
-> 想开机自启：把 `C:\Users\孔子聪\projects\lab-reservation\启动系统.bat` 的快捷方式放进 `shell:startup`（Win+R 输入 `shell:startup`）。
+
 
 ## 快速启动
 
