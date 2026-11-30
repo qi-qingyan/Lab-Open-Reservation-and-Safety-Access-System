@@ -33,3 +33,6 @@ Thumbs.db
 
 # 运行截图
 screenshot-*.png
+
+mobile/node_modules/
+mobile/dist/

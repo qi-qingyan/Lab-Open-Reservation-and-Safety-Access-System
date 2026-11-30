@@ -1,0 +1,18 @@
+:root { --page-bg: #f7f8fa; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--page-bg);
+  color: #323233;
+}
+.page { padding-bottom: 60px; min-height: 100%; }
+.page-body { padding: 12px; }
+.card { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.card-title { font-size: 16px; font-weight: 600; margin: 0 0 6px; }
+.muted { color: #969799; font-size: 12.5px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tag-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.big-num { font-size: 26px; font-weight: 700; color: #1989fa; }
+.qr-box { display: flex; justify-content: center; padding: 12px 0; }
+.qr-box img { width: 180px; height: 180px; }
