@@ -66,6 +66,15 @@ lab-reservation/
 └── archive/python-prototype/    早期 Python 零依赖原型（保留作对比）
 ```
 
+## 移动版（H5）
+
+移动端在独立目录 `F:\github\lab-mobile`（Vue 3 + Vant 4），构建产物已打包进后端：
+
+- 电脑预览：`http://127.0.0.1:8080/mobile/`
+- 手机（同一 WiFi）：`http://<电脑IP>:8080/mobile/`
+
+重新构建移动版：`cd F:\github\lab-mobile && npm run build`，把 `dist/*` 复制到 `backend/src/main/resources/static/mobile/`，再 `mvn -DskipTests package`。
+
 ## 自己运行（不依赖开发者/终端）
 
 **双击桌面「实验室预约系统」快捷方式**，或双击项目根目录的 **`启动系统.bat`**：
