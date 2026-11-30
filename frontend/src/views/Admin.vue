@@ -1,6 +1,6 @@
 <template>
   <div>
-    <div class="toolbar"><h3 style="margin:0">用户管理</h3><span><el-button type="warning" plain @click="runNoShow">执行爽约判定</el-button><el-button text @click="load">刷新</el-button></span></div>
+    <div class="toolbar"><h3 style="margin:0">用户管理</h3><span><el-button @click="exportUsers">导出用户</el-button><el-button type="warning" plain @click="runNoShow">执行爽约判定</el-button><el-button text @click="load">刷新</el-button></span></div>
     <el-table :data="rows" stripe>
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="username" label="用户名" width="140" />
@@ -25,6 +25,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import http from '../api'
+import { downloadFile } from '../utils/download'
 
 const rows = ref([])
 
@@ -51,6 +52,13 @@ async function runNoShow() {
     const r = await http.post('/admin/noshow/run', {})
     ElMessage.success(`爽约判定完成，本次处理 ${r.handled} 条`)
     await load()
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function exportUsers() {
+  try {
+    await downloadFile('/api/export/users', '用户列表.xlsx')
+    ElMessage.success('已导出')
   } catch (e) { ElMessage.error(e.message) }
 }
 

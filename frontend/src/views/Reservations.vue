@@ -19,7 +19,14 @@
       <p class="muted">规则：不能预约过去、最多提前 30 天、单次 ≥30 分钟；需考试的实验室必须先取得准入凭证。</p>
     </div>
 
-    <div class="toolbar"><h3 style="margin:0">我的预约</h3><el-button text @click="load">刷新</el-button></div>
+    <div class="toolbar">
+      <h3 style="margin:0">我的预约</h3>
+      <span>
+        <el-button v-if="store.isStaff" size="small" @click="exportReservations">导出预约记录</el-button>
+        <el-button v-if="store.isStaff" size="small" @click="exportUsage">导出使用登记</el-button>
+        <el-button text @click="load">刷新</el-button>
+      </span>
+    </div>
     <el-table :data="rows" stripe>
       <el-table-column prop="labId" label="实验室" width="90">
         <template #default="{ row }">{{ labName(row.labId) }}</template>
@@ -29,7 +36,7 @@
       </el-table-column>
       <el-table-column prop="purpose" label="用途" />
       <el-table-column label="状态" width="110">
-        <template #default="{ row }"><el-tag :type="tagType(row.status)" size="small">{{ statusText(row.status) }}</el-tag></template>
+        <template #default="{ row }"><StatusTag :status="row.status" /></template>
       </el-table-column>
       <el-table-column label="操作" width="230">
         <template #default="{ row }">
@@ -47,6 +54,9 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import http from '../api'
+import { store } from '../store'
+import { downloadFile } from '../utils/download'
+import StatusTag from '../components/StatusTag.vue'
 
 const route = useRoute()
 const labs = ref([])
@@ -97,6 +107,20 @@ async function checkout(row) {
     const r = await http.post('/usage/checkout', { reservationId: row.id })
     ElMessage.success(`签退成功，本次 ${r.minutes} 分钟${r.overtime ? '（超时已扣信用分）' : ''}`)
     await load()
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function exportReservations() {
+  try {
+    await downloadFile('/api/export/reservations', '预约记录.xlsx')
+    ElMessage.success('已导出')
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function exportUsage() {
+  try {
+    await downloadFile('/api/export/usage', '使用登记.xlsx')
+    ElMessage.success('已导出')
   } catch (e) { ElMessage.error(e.message) }
 }
 

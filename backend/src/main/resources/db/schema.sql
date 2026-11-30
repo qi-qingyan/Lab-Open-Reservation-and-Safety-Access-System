@@ -120,3 +120,13 @@ CREATE TABLE IF NOT EXISTS t_access_log (
     gate_key VARCHAR(64),
     at DATETIME
 );
+CREATE TABLE IF NOT EXISTS t_audit_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT,
+    actor VARCHAR(64) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    target VARCHAR(128),
+    detail VARCHAR(500),
+    ip VARCHAR(64),
+    at DATETIME
+);

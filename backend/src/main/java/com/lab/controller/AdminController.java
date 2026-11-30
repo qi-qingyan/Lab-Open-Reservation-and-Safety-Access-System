@@ -5,6 +5,7 @@ import com.lab.common.BizException;
 import com.lab.common.Result;
 import com.lab.entity.User;
 import com.lab.mapper.UserMapper;
+import com.lab.service.AuditService;
 import com.lab.service.CreditService;
 import com.lab.service.NoShowService;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class AdminController {
     private final UserMapper userMapper;
     private final CreditService creditService;
     private final NoShowService noShowService;
+    private final AuditService auditService;
 
     @GetMapping("/users")
     public Result<List<User>> users() {
@@ -39,6 +41,7 @@ public class AdminController {
         }
         u.setStatus(body.getOrDefault("status", 1));
         userMapper.updateById(u);
+        auditService.record("user_status", String.valueOf(id), "状态改为 " + u.getStatus());
         return Result.ok();
     }
 
@@ -48,6 +51,7 @@ public class AdminController {
         int delta = Integer.parseInt(String.valueOf(body.getOrDefault("delta", 0)));
         String reason = String.valueOf(body.getOrDefault("reason", "管理员调整"));
         int score = creditService.change(id, delta, reason);
+        auditService.record("credit_adjust", String.valueOf(id), "delta=" + delta + " reason=" + reason);
         return Result.ok(Map.of("creditScore", score));
     }
     /** 手动触发爽约判定（答辩演示用） */
@@ -55,6 +59,7 @@ public class AdminController {
     public Result<Map<String, Object>> runNoShow() {
         Permission.admin();
         var handled = noShowService.runOnce();
+        auditService.record("noshow_run", "batch", "处理 " + handled.size() + " 条");
         return Result.ok(Map.of("handled", handled.size(), "detail", handled));
     }
 }

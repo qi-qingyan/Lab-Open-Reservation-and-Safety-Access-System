@@ -37,6 +37,7 @@ public class GateService {
     private final UserMapper userMapper;
     private final LabMapper labMapper;
     private final CreditService creditService;
+    private final AuditService auditService;
 
     @Value("${lab.credit.overtime-penalty:5}")
     private int overtimePenalty;
@@ -121,6 +122,7 @@ public class GateService {
         log.setGateKey(gateName);
         log.setAt(LocalDateTime.now());
         accessLogMapper.insert(log);
+        auditService.recordAs("gate:" + gateName, "gate_enter", permitNo, "放行 user=" + permit.getUserId());
 
         User user = userMapper.selectById(permit.getUserId());
         Lab lab = labMapper.selectById(permit.getLabId());
@@ -190,6 +192,7 @@ public class GateService {
         log.setGateKey(gateName);
         log.setAt(now);
         accessLogMapper.insert(log);
+        auditService.recordAs("gate:" + gateName, "gate_exit", permitNo, "离场");
 
         User user = userMapper.selectById(permit.getUserId());
         return Map.of(
@@ -199,6 +202,7 @@ public class GateService {
                 "minutes", mins,
                 "overtime", overtime);
     }
+
     private Map<String, Object> deny(Long userId, Long labId, String permitNo, String reason, String gateName) {
         AccessLog log = new AccessLog();
         log.setPermitNo(permitNo);

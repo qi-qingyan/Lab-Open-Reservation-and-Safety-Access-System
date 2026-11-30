@@ -239,9 +239,18 @@ class LabFlowIntegrationTest {
     @DisplayName("爽约判定：过期未签到 → MISSED 并扣 10 分")
     void noShow() {
         LocalTime now = LocalTime.now();
-        LocalTime end = now.minusHours(1);
-        LocalTime start = end.minusHours(1);
-        assumeTrue(start.isAfter(LocalTime.of(8, 0)) && now.isBefore(LocalTime.of(22, 0)),
+        // 优先用「开门后半小时」这段固定过期窗口（09:05 之后都成立），保证测试不因运行时刻而跳过
+        LocalTime openEnd = LocalTime.of(8, 30);
+        LocalTime start;
+        LocalTime end;
+        if (!now.isBefore(openEnd.plusMinutes(35))) {
+            start = LocalTime.of(8, 0);
+            end = openEnd;
+        } else {
+            end = now.minusHours(1);
+            start = end.minusHours(1);
+        }
+        assumeTrue(!start.isBefore(LocalTime.of(8, 0)) && now.isBefore(LocalTime.of(22, 0)),
                 "当前时间不适合构造过期窗口，跳过");
 
         String day = LocalDate.now().toString();

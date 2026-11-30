@@ -1,6 +1,5 @@
 package com.lab.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.lab.common.Result;
 import com.lab.dto.LoginRequest;
 import com.lab.dto.LoginResponse;
@@ -9,7 +8,9 @@ import com.lab.entity.User;
 import com.lab.mapper.UserMapper;
 import com.lab.security.CurrentUser;
 import com.lab.security.UserContext;
+import com.lab.service.AuditService;
 import com.lab.service.AuthService;
+import com.lab.service.ChangePasswordService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -23,15 +24,30 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserMapper userMapper;
+    private final ChangePasswordService changePasswordService;
+    private final AuditService auditService;
 
     @PostMapping("/login")
     public Result<LoginResponse> login(@Valid @RequestBody LoginRequest req) {
-        return Result.ok(authService.login(req));
+        LoginResponse resp = authService.login(req);
+        auditService.recordAs(req.getUsername(), "login", req.getUsername(), "登录成功");
+        return Result.ok(resp);
     }
 
     @PostMapping("/register")
     public Result<LoginResponse> register(@Valid @RequestBody RegisterRequest req) {
-        return Result.ok(authService.register(req));
+        LoginResponse resp = authService.register(req);
+        auditService.recordAs(req.getUsername(), "register", req.getUsername(), "注册账号");
+        return Result.ok(resp);
+    }
+
+    /** 修改密码：需要提供原密码 */
+    @PostMapping("/password")
+    public Result<Void> changePassword(@RequestBody Map<String, String> body) {
+        CurrentUser u = UserContext.require();
+        changePasswordService.change(u.id(), body.get("oldPassword"), body.get("newPassword"));
+        auditService.record("password_change", u.username(), "修改登录密码");
+        return Result.ok();
     }
 
     @GetMapping("/me")

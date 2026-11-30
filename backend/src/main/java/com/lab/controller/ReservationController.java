@@ -5,6 +5,7 @@ import com.lab.dto.ReservationRequest;
 import com.lab.entity.Reservation;
 import com.lab.security.CurrentUser;
 import com.lab.security.UserContext;
+import com.lab.service.AuditService;
 import com.lab.service.ReservationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,11 +20,15 @@ import java.util.Map;
 public class ReservationController {
 
     private final ReservationService reservationService;
+    private final AuditService auditService;
 
     @PostMapping
     public Result<Reservation> create(@Valid @RequestBody ReservationRequest req) {
         CurrentUser u = UserContext.require();
-        return Result.ok(reservationService.create(u, req));
+        var created = reservationService.create(u, req);
+        auditService.record("reservation_create", String.valueOf(created.getId()),
+                req.getDay() + " " + req.getStartTime() + "-" + req.getEndTime() + " lab=" + req.getLabId());
+        return Result.ok(created);
     }
 
     @GetMapping
@@ -51,6 +56,7 @@ public class ReservationController {
             throw new com.lab.common.BizException(400, "action 只能是 approve 或 reject");
         }
         reservationService.decide(id, action, staff);
+        auditService.record("reservation_" + action, String.valueOf(id), "审批操作 by " + staff.username());
         return Result.ok();
     }
 
@@ -58,6 +64,7 @@ public class ReservationController {
     public Result<Void> cancel(@PathVariable Long id) {
         CurrentUser u = UserContext.require();
         reservationService.cancel(id, u);
+        auditService.record("reservation_cancel", String.valueOf(id), "取消预约");
         return Result.ok();
     }
 }

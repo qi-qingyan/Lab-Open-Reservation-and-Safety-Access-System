@@ -25,6 +25,9 @@
 | 审批 | 教师/管理员审批，不能自审；驳回、取消留痕 |
 | 使用登记 | 签到 / 签退，自动计算机时；超时签退**自动扣信用分** |
 | 信用分 | 默认 100 分，低于 60 分禁止预约；变更全部写入 `t_credit_log` |
+| **修改密码** | 需原密码校验，BCrypt 重新加密，改完强制重新登录 |
+| **Excel 导出** | Apache POI 导出预约记录 / 使用登记 / 用户列表 / 审计日志（`.xlsx`，中文文件名） |
+| **操作审计** | `t_audit_log` 记录登录、注册、改密、预约、审批、门禁、爽约、导出、用户/信用调整；管理员可筛选查看与导出 |
 | 故障报修 | 学生提交 → 管理员处理/标记修复 |
 | 统计 | 今日预约、在室人数、待处理报修、各实验室预约量、近 14 天趋势、月度机时（ECharts） |
 
@@ -131,6 +134,10 @@ VITE_API_TARGET=http://127.0.0.1:8090 npm run dev
 | POST | `/api/gate/exit` | **刷卡离场** `{permitNo}`，关闭记录、计算机时、超时扣分 |
 | GET | `/api/gate/logs` | 门禁刷卡记录（教师/管理员） |
 | POST | `/api/admin/noshow/run` | **手动触发爽约判定**（管理员，答辩演示用） |
+| POST | `/api/auth/password` | **修改密码** `{oldPassword, newPassword}` |
+| GET | `/api/export/reservations` `/usage` | **导出 Excel**（教师/管理员） |
+| GET | `/api/export/users` `/audit` | **导出 Excel**（管理员） |
+| GET | `/api/audit` | **操作审计列表**（管理员，可 `?action=` 过滤） |
 | POST/GET | `/api/faults` | 报修提交 / 列表 |
 | POST | `/api/faults/{id}/handle` | 处理报修（教师/管理员） |
 | GET | `/api/stats/overview\|labs\|trend\|hours` | 统计（教师/管理员） |
@@ -138,7 +145,7 @@ VITE_API_TARGET=http://127.0.0.1:8090 npm run dev
 
 统一返回体：`{ code, message, data }`，`code=0` 为成功；异常按业务码返回 400/401/403/404/409。
 
-## 数据库设计（11 张表）
+## 数据库设计（12 张表）
 
 | 表 | 说明 |
 | --- | --- |
@@ -166,10 +173,13 @@ VITE_API_TARGET=http://127.0.0.1:8090 npm run dev
 | **刷卡进入** | ✅ 正确密钥放行并自动签到（usageId 生成）；重复刷卡拒绝「已签到，请勿重复刷卡」；错误设备密钥 403；伪造凭证拒绝「凭证不存在」 |
 | **刷卡离场** | ✅ 离场成功（机时 1 分钟）、使用记录 `CLOSED`、预约 `FINISHED`、门禁日志记 `EXIT`；重复离场拒绝「没有进行中的使用记录」 |
 | **爽约判定** | ✅ 过期未签到预约 → 状态 `MISSED`，信用分 100→90，门禁/使用记录全部留痕 |
+| **修改密码（实测）** | ✅ 原密码错误 400；正确改密后可用新密码登录；改回原密码正常 |
+| **Excel 导出（实测）** | ✅ 四类文件均生成合法 xlsx（文件头 `PK`，3.6~3.9 KB），导出行为写入审计 |
+| **操作审计（实测）** | ✅ 登录/改密/导出/审批等动作均落库，管理端页面可见并支持按动作筛选 |
 
 ## 待补充（答辩前建议）
 
-1. 用户端密码修改、找回密码
+1. 找回密码（邮箱/短信验证码，当前只支持已知原密码修改）
 4. 操作日志表（audit）与数据导出（Excel）
 5. 单元测试（JUnit 5 + Mockito）
 
@@ -193,7 +203,21 @@ mvn test
 | 7 | 爽约判定 | 过期未签到 → `MISSED`、信用分 **-10** |
 | 8 | 权限隔离 | 学生访问统计/门禁记录 **403**，教师 **200** |
 
-最近一次运行结果：**Tests run: 8, Failures: 0, Errors: 0, Skipped: 0**（约 11.7 秒）。
+最近一次运行结果：**Tests run: 8, Failures: 0, Errors: 0, Skipped: 0**（约 9.3 秒）。
+
+### 前端单元测试（Vitest）
+
+```bash
+cd frontend
+npm test
+```
+
+| 测试文件 | 覆盖内容 |
+| --- | --- |
+| `src/utils/format.test.js` | 预约状态/风险等级/角色/故障状态映射、机时格式化、**预约时段校验**（至少 30 分钟、开始早于结束） |
+| `src/components/StatusTag.test.js` | `StatusTag` 组件渲染、标签类型、未知状态兜底、props 变更重渲染（Element Plus 用轻量桩替代） |
+
+最近一次运行结果：**Test Files 2 passed · Tests 14 passed**（约 2.9 秒）。
 
 ## 许可
 
