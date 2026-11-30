@@ -50,10 +50,10 @@ public class StatsService {
                 """);
     }
 
-    /** 近 14 天预约趋势 */
+    /** 近 14 天预约趋势（别名避开 H2 的 DAY 关键字） */
     public List<Map<String, Object>> trend() {
-        return jdbc.queryForList("""
-                select reserve_date as day,
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                select reserve_date as rdate,
                        count(*) as total,
                        coalesce(sum(case when status = 'APPROVED' then 1 else 0 end), 0) as approved
                 from t_reservation
@@ -61,6 +61,15 @@ public class StatsService {
                 group by reserve_date
                 order by reserve_date
                 """, LocalDate.now().minusDays(13).toString());
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("day", row.get("rdate"));
+            item.put("total", row.get("total"));
+            item.put("approved", row.get("approved"));
+            out.add(item);
+        }
+        return out;
     }
 
     /** 近 6 个月机时（分钟）：在 Java 侧聚合，避免数据库方言差异 */

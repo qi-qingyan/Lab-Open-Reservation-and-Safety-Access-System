@@ -7,6 +7,7 @@ import com.lab.entity.User;
 import com.lab.mapper.UserMapper;
 import com.lab.service.AuditService;
 import com.lab.service.CreditService;
+import com.lab.service.DemoDataService;
 import com.lab.service.NoShowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -28,6 +29,7 @@ public class AdminController {
     private final CreditService creditService;
     private final NoShowService noShowService;
     private final AuditService auditService;
+    private final DemoDataService demoDataService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     @GetMapping("/users")
@@ -140,6 +142,19 @@ public class AdminController {
         }
         auditService.record("dept_batch", dept, "批量设置 " + updated.size() + " 人的院系班级（操作人 " + operator.username() + "）");
         return Result.ok(Map.of("updated", updated.size(), "dept", dept));
+    }
+
+    /** 一键生成演示数据（答辩现场铺满图表，仅管理员） */
+    @PostMapping("/demo/seed")
+    public Result<Map<String, Object>> seedDemo(@RequestBody(required = false) Map<String, Object> body) {
+        Permission.admin();
+        int days = 14;
+        if (body != null && body.get("days") != null) {
+            days = Math.max(1, Math.min(30, Integer.parseInt(String.valueOf(body.get("days")))));
+        }
+        Map<String, Object> result = demoDataService.seed(days);
+        auditService.record("demo_seed", "batch", String.valueOf(result.get("summary")));
+        return Result.ok(result);
     }
 
     /** 手动触发爽约判定（答辩演示用） */

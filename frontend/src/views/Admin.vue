@@ -8,6 +8,7 @@
           批量设置班级（{{ selected.length }}）
         </el-button>
         <el-button v-if="store.isAdmin" type="warning" plain @click="runNoShow">执行爽约判定</el-button>
+        <el-button v-if="store.isAdmin" type="success" plain @click="seedDemo">生成演示数据</el-button>
         <el-button text @click="load">刷新</el-button>
       </span>
     </div>
@@ -260,6 +261,21 @@ async function runNoShow() {
   try {
     const r = await http.post('/admin/noshow/run', {})
     ElMessage.success(`爽约判定完成，本次处理 ${r.handled} 条`)
+    await load()
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function seedDemo() {
+  try {
+    await ElMessageBox.confirm(
+      '将生成近 14 天的预约与使用记录，用于填充统计图表（不影响账号与实验室配置）。',
+      '生成演示数据',
+      { type: 'info', confirmButtonText: '生成', cancelButtonText: '取消' }
+    )
+  } catch { return }
+  try {
+    const r = await http.post('/admin/demo/seed', { days: 14 })
+    ElMessage.success(`已生成：${r.summary}`)
     await load()
   } catch (e) { ElMessage.error(e.message) }
 }
