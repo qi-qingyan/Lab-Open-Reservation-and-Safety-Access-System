@@ -60,10 +60,41 @@ lab-reservation/
 │   ├── src/views/               Login/Layout/Dashboard/Labs/Reservations/Review/Exam/Permits/Usage/Faults/Admin
 │   ├── src/api.js               Axios 封装 + JWT 注入 + 401 跳转
 │   └── vite.config.js           /api 代理到后端
+├── serve.ps1                    单进程启动脚本（javaw 后台 + 自动开浏览器）
+├── 启动系统.bat / 停止系统.bat     日常使用：双击启动 / 双击停止
+├── dev.ps1                      开发模式：前后端分开跑（热更新）
 └── archive/python-prototype/    早期 Python 零依赖原型（保留作对比）
 ```
 
+## 自己运行（不依赖开发者/终端）
+
+**双击桌面「实验室预约系统」快捷方式**，或双击项目根目录的 **`启动系统.bat`**：
+
+- 自动启动后端（`javaw` 后台运行，无黑框）
+- 自动等待就绪后打开浏览器 `http://127.0.0.1:8080`
+- 页面和接口由**同一个 jar** 提供（前端已打包进 `backend/src/main/resources/static`），**不需要 Node、不需要 npm**
+
+停止：双击 **`停止系统.bat`**（或任务管理器结束 `javaw.exe`）。
+
+> 想开机自启：把 `C:\Users\孔子聪\projects\lab-reservation\启动系统.bat` 的快捷方式放进 `shell:startup`（Win+R 输入 `shell:startup`）。
+
 ## 快速启动
+
+### 0. 单进程（推荐日常使用）
+
+```bash
+cd backend
+mvn -DskipTests package          # 首次或改动后打包（前端已内置）
+java -jar target/lab-reservation-1.0.0.jar --spring.profiles.active=local
+# 浏览器打开 http://127.0.0.1:8080
+```
+
+改前端后需要重新打包：
+
+```bash
+cd frontend && npm run build
+# 把 dist/* 复制到 backend/src/main/resources/static，再重新 mvn package
+```
 
 ### 1. 后端（本地免装 MySQL）
 
