@@ -17,7 +17,7 @@ const routes = [
       { path: 'gate', component: () => import('./views/Gate.vue'), meta: { title: '门禁核验' } },
       { path: 'usage', component: () => import('./views/Usage.vue'), meta: { title: '使用登记' } },
       { path: 'faults', component: () => import('./views/Faults.vue'), meta: { title: '故障报修' } },
-      { path: 'admin', component: () => import('./views/Admin.vue'), meta: { title: '用户管理', admin: true } },
+      { path: 'admin', component: () => import('./views/Admin.vue'), meta: { title: '用户管理', staff: true } },
       { path: 'audit', component: () => import('./views/Audit.vue'), meta: { title: '审计日志', admin: true } }
     ]
   }

@@ -312,4 +312,79 @@ class LabFlowIntegrationTest {
 
     private record QueryWindow(String day, String start, String end) {
     }
+
+    @Test
+    @Order(9)
+    @DisplayName("管理员重置密码为 123456，教师无权重置")
+    void resetPassword() {
+        // 找到学生帐号
+        JsonNode users = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
+        long studentId = 0;
+        for (JsonNode u : users.path("data")) {
+            if ("student".equals(u.path("username").asText())) {
+                studentId = u.path("id").asLong();
+            }
+        }
+        assertThat(studentId).isPositive();
+
+        // 教师无权重置
+        JsonNode denied = call(HttpMethod.POST, "/api/admin/users/" + studentId + "/reset-password", Map.of(), teacherToken, null);
+        assertThat(denied.path("code").asInt()).isEqualTo(403);
+
+        // 管理员重置
+        JsonNode reset = call(HttpMethod.POST, "/api/admin/users/" + studentId + "/reset-password", Map.of(), adminToken, null);
+        assertThat(reset.path("data").path("defaultPassword").asText()).isEqualTo("123456");
+
+        // 用新密码能登录
+        JsonNode login = call(HttpMethod.POST, "/api/auth/login",
+                Map.of("username", "student", "password", "123456"), null, null);
+        assertThat(login.path("code").asInt()).isEqualTo(0);
+
+        // 管理员账号不能被重置
+        JsonNode protect = call(HttpMethod.POST, "/api/admin/users/1/reset-password", Map.of(), adminToken, null);
+        assertThat(protect.path("code").asInt()).isEqualTo(403);
+    }
+
+    @Test
+    @Order(10)
+    @DisplayName("教师可为学生规划院系班级，支持批量；学生越权被拒")
+    void deptPlanning() {
+        String studentToken2 = login("student", "123456");
+
+        JsonNode users = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
+        long studentId = 0;
+        long teacherId = 0;
+        for (JsonNode u : users.path("data")) {
+            if ("student".equals(u.path("username").asText())) {
+                studentId = u.path("id").asLong();
+            }
+            if ("teacher".equals(u.path("username").asText())) {
+                teacherId = u.path("id").asLong();
+            }
+        }
+
+        // 单个设置
+        JsonNode single = call(HttpMethod.POST, "/api/admin/users/" + studentId + "/dept",
+                Map.of("dept", "计算机应用工程专升本2班"), teacherToken, null);
+        assertThat(single.path("code").asInt()).isEqualTo(0);
+
+        JsonNode after = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
+        boolean okSingle = false;
+        for (JsonNode u : after.path("data")) {
+            if (u.path("id").asLong() == studentId) {
+                okSingle = "计算机应用工程专升本2班".equals(u.path("dept").asText());
+            }
+        }
+        assertThat(okSingle).isTrue();
+
+        // 批量设置
+        JsonNode batch = call(HttpMethod.POST, "/api/admin/users/dept-batch",
+                Map.of("dept", "网络工程1班", "userIds", List.of(studentId, teacherId)), teacherToken, null);
+        assertThat(batch.path("data").path("updated").asInt()).isGreaterThanOrEqualTo(2);
+
+        // 学生越权
+        JsonNode denied = call(HttpMethod.POST, "/api/admin/users/" + teacherId + "/dept",
+                Map.of("dept", "乱改"), studentToken2, null);
+        assertThat(denied.path("code").asInt()).isEqualTo(403);
+    }
 }

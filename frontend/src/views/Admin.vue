@@ -3,51 +3,95 @@
     <div class="toolbar">
       <h3 style="margin:0">用户管理</h3>
       <span>
-        <el-button @click="exportUsers">导出用户</el-button>
-        <el-button type="warning" plain @click="runNoShow">执行爽约判定</el-button>
+        <el-button v-if="store.isAdmin" @click="exportUsers">导出用户</el-button>
+        <el-button v-if="selected.length" type="primary" plain @click="openBatch">
+          批量设置班级（{{ selected.length }}）
+        </el-button>
+        <el-button v-if="store.isAdmin" type="warning" plain @click="runNoShow">执行爽约判定</el-button>
         <el-button text @click="load">刷新</el-button>
       </span>
     </div>
 
-    <el-table :data="rows" stripe>
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="username" label="用户名" width="130" />
-      <el-table-column prop="realName" label="姓名" width="120" />
+    <el-table :data="rows" stripe @selection-change="onSelect">
+      <el-table-column type="selection" width="46" :selectable="(row) => row.role !== 'ADMIN' && row.role !== 'DEPT'" />
+      <el-table-column prop="id" label="ID" width="64" />
+      <el-table-column prop="username" label="用户名" width="120" />
+      <el-table-column prop="realName" label="姓名" width="110" />
       <el-table-column prop="role" label="角色" width="100">
         <template #default="{ row }">{{ roleText(row.role) }}</template>
       </el-table-column>
-      <el-table-column prop="dept" label="院系/班级" />
-      <el-table-column label="信用分" width="110">
+      <el-table-column label="院系/班级" min-width="200">
+        <template #default="{ row }">
+          <span v-if="row.dept">{{ row.dept }}</span>
+          <span v-else class="muted">未设置</span>
+          <el-button link type="primary" size="small" style="margin-left:8px" @click="openDept(row)">设置</el-button>
+        </template>
+      </el-table-column>
+      <el-table-column label="信用分" width="100">
         <template #default="{ row }">
           <el-tag :type="creditType(row.creditScore)" size="small">{{ row.creditScore }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="状态" width="86">
         <template #default="{ row }">
           <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">{{ row.status === 1 ? '正常' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="360">
+      <el-table-column label="操作" width="420">
         <template #default="{ row }">
-          <el-button size="small" @click="toggle(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
-          <el-button size="small" type="success" plain @click="quickCredit(row, 5, '管理员奖励')">+5</el-button>
-          <el-button size="small" type="danger" plain @click="quickCredit(row, -5, '违规扣分')">-5</el-button>
-          <el-button size="small" type="primary" plain @click="openAdjust(row)">调整</el-button>
+          <el-button v-if="store.isAdmin" size="small" @click="toggle(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
+          <el-button v-if="store.isAdmin" size="small" type="danger" plain @click="resetPassword(row)">重置密码</el-button>
+          <el-button v-if="store.isAdmin" size="small" type="success" plain @click="quickCredit(row, 5, '管理员奖励')">+5</el-button>
+          <el-button v-if="store.isAdmin" size="small" type="danger" plain @click="quickCredit(row, -5, '违规扣分')">-5</el-button>
+          <el-button v-if="store.isAdmin" size="small" type="primary" plain @click="openAdjust(row)">调分</el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="adjustVisible" title="调整信用分" width="420px">
+    <!-- 单个用户设置院系班级 -->
+    <el-dialog v-model="deptVisible" title="设置院系 / 班级" width="440px">
+      <el-form label-width="80px">
+        <el-form-item label="用户">
+          <span>{{ deptTarget?.realName }}（{{ deptTarget?.username }}）</span>
+        </el-form-item>
+        <el-form-item label="院系班级">
+          <el-input v-model="deptForm.dept" placeholder="如 计算机应用工程专升本2班" maxlength="60" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="deptVisible = false">取消</el-button>
+        <el-button type="primary" :loading="deptLoading" @click="submitDept">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量设置班级 -->
+    <el-dialog v-model="batchVisible" title="批量设置院系班级" width="460px">
+      <p class="muted">将把选中的 {{ selected.length }} 名学生统一设置为同一院系班级。</p>
+      <el-form label-width="80px">
+        <el-form-item label="院系班级">
+          <el-select v-model="batchDept" allow-create filterable style="width:100%" placeholder="选择或输入">
+            <el-option v-for="d in deptOptions" :key="d" :label="d" :value="d" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchLoading" @click="submitBatch">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 调整信用分 -->
+    <el-dialog v-model="adjustVisible" title="调整信用分" width="440px">
       <el-form label-width="90px">
         <el-form-item label="用户">
           <span>{{ adjusting?.realName }}（{{ adjusting?.username }}）当前 {{ adjusting?.creditScore }} 分</span>
         </el-form-item>
         <el-form-item label="变动分值">
           <el-input-number v-model="adjustForm.delta" :min="-100" :max="100" :step="5" style="width:160px" />
-          <span class="muted" style="margin-left:8px">负数表示扣分，范围 -100 ~ 100</span>
+          <span class="muted" style="margin-left:8px">负数表示扣分</span>
         </el-form-item>
         <el-form-item label="原因">
-          <el-select v-model="adjustForm.reason" allow-create filterable placeholder="选择或输入原因" style="width:100%">
+          <el-select v-model="adjustForm.reason" allow-create filterable style="width:100%">
             <el-option v-for="r in reasons" :key="r" :label="r" :value="r" />
           </el-select>
         </el-form-item>
@@ -66,12 +110,25 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '../api'
+import { store } from '../store'
 import { downloadFile } from '../utils/download'
 import { roleText } from '../utils/format'
 
 const rows = ref([])
+const selected = ref([])
+const deptOptions = ref(['计算机应用工程专升本2班', '计算机应用工程专升本1班', '网络工程1班', '软件工程2班', '人工智能1班'])
+
+const deptVisible = ref(false)
+const deptLoading = ref(false)
+const deptTarget = ref(null)
+const deptForm = reactive({ dept: '' })
+
+const batchVisible = ref(false)
+const batchLoading = ref(false)
+const batchDept = ref('')
+
 const adjustVisible = ref(false)
 const adjustLoading = ref(false)
 const adjusting = ref(null)
@@ -80,8 +137,7 @@ const reasons = ['违规扣分', '爽约补扣', '损坏设备', '超时未离�
 
 const previewScore = computed(() => {
   if (!adjusting.value) return 0
-  const v = Number(adjusting.value.creditScore) + Number(adjustForm.delta || 0)
-  return Math.max(0, Math.min(100, v))
+  return Math.max(0, Math.min(100, Number(adjusting.value.creditScore) + Number(adjustForm.delta || 0)))
 })
 
 function creditType(score) {
@@ -90,7 +146,13 @@ function creditType(score) {
   return 'danger'
 }
 
-async function load() { rows.value = await http.get('/admin/users') }
+function onSelect(list) { selected.value = list }
+
+async function load() {
+  rows.value = await http.get('/admin/users')
+  const ds = [...new Set(rows.value.map((u) => u.dept).filter(Boolean))]
+  if (ds.length) deptOptions.value = [...new Set([...deptOptions.value, ...ds])]
+}
 
 async function toggle(row) {
   try {
@@ -98,6 +160,67 @@ async function toggle(row) {
     ElMessage.success('已更新')
     await load()
   } catch (e) { ElMessage.error(e.message) }
+}
+
+/** 重置他人密码为 123456 */
+async function resetPassword(row) {
+  if (row.username === store.user?.username) {
+    return ElMessage.warning('请使用右上角「修改密码」修改自己的密码')
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定把「${row.realName}（${row.username}）」的密码重置为 123456 吗？对方需用新密码重新登录。`,
+      '重置密码',
+      { type: 'warning', confirmButtonText: '确定重置', cancelButtonText: '取消' }
+    )
+  } catch { return }
+  try {
+    const r = await http.post(`/admin/users/${row.id}/reset-password`, {})
+    ElMessage.success(`已重置，新密码：${r.defaultPassword}`)
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+function openDept(row) {
+  deptTarget.value = row
+  deptForm.dept = row.dept || ''
+  deptVisible.value = true
+}
+
+async function submitDept() {
+  deptLoading.value = true
+  try {
+    await http.post(`/admin/users/${deptTarget.value.id}/dept`, { dept: deptForm.dept })
+    ElMessage.success('已保存')
+    deptVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    deptLoading.value = false
+  }
+}
+
+function openBatch() {
+  batchDept.value = deptOptions.value[0] || ''
+  batchVisible.value = true
+}
+
+async function submitBatch() {
+  if (!batchDept.value.trim()) return ElMessage.warning('请填写院系班级')
+  batchLoading.value = true
+  try {
+    const r = await http.post('/admin/users/dept-batch', {
+      dept: batchDept.value.trim(),
+      userIds: selected.value.map((u) => u.id)
+    })
+    ElMessage.success(`已更新 ${r.updated} 人`)
+    batchVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    batchLoading.value = false
+  }
 }
 
 async function quickCredit(row, delta, reason) {
