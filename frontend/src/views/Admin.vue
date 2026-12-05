@@ -11,6 +11,7 @@
         <el-badge v-if="store.isAdmin" :value="pendingCount" :hidden="pendingCount === 0" style="margin-left:8px">
           <el-button type="warning" plain @click="openAudit">注册审核</el-button>
         </el-badge>
+        <el-button v-if="store.isAdmin" type="info" plain @click="openRecycle">回收站</el-button>
         <el-button v-if="store.isAdmin" @click="exportUsers">导出用户</el-button>
         <el-button v-if="selected.length" type="primary" plain @click="openBatch">
           批量设置班级（{{ selected.length }}）
@@ -62,6 +63,27 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 回收站 -->
+    <el-dialog v-model="recycleVisible" title="回收站（已删除的学生）" width="640px">
+      <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
+        title="删除是逻辑删除，数据仍保留；在这里可以恢复账号（密码沿用删除前，或由管理员重置）。" />
+      <el-table :data="recycleList" size="small" max-height="360">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="username" label="用户名/学号" width="150" />
+        <el-table-column prop="realName" label="姓名" width="110" />
+        <el-table-column prop="dept" label="班级" />
+        <el-table-column label="操作" width="120">
+          <template #default="{ row }">
+            <el-button size="small" type="success" @click="restoreUser(row)">恢复</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-if="!recycleList.length" description="回收站是空的" />
+      <template #footer>
+        <el-button @click="recycleVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 注册审核 -->
     <el-dialog v-model="auditVisible" title="教师注册审核" width="620px">
@@ -306,6 +328,23 @@ async function removeUser(row) {
   } catch (e) {
     ElMessage.error(e.message)
   }
+}
+
+const recycleVisible = ref(false)
+const recycleList = ref([])
+
+async function openRecycle() {
+  recycleVisible.value = true
+  recycleList.value = await http.get('/admin/users/deleted')
+}
+
+async function restoreUser(row) {
+  try {
+    await http.post(`/admin/users/deleted/${row.id}/restore`, {})
+    ElMessage.success(`已恢复：${row.realName}（${row.username}）`)
+    await openRecycle()
+    await load()
+  } catch (e) { ElMessage.error(e.message) }
 }
 
 const auditVisible = ref(false)

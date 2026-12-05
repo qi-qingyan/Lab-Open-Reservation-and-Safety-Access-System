@@ -13,6 +13,7 @@ import com.lab.service.CreditService;
 import com.lab.service.DemoDataService;
 import com.lab.service.ImportService;
 import com.lab.service.NoShowService;
+import com.lab.service.UserRestoreService;
 import com.lab.service.UserScopeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,7 @@ public class AdminController {
     private final ImportService importService;
     private final UserScopeService userScopeService;
     private final ReservationMapper reservationMapper;
+    private final UserRestoreService userRestoreService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     /** 用户列表：管理员看全部；教师只看本班学生 + 自己；支持按姓名/用户名/班级搜索 */
@@ -78,6 +80,36 @@ public class AdminController {
         int score = creditService.change(id, delta, reason);
         auditService.record("credit_adjust", String.valueOf(id), "delta=" + delta + " reason=" + reason);
         return Result.ok(Map.of("creditScore", score));
+    }
+
+    /** 回收站列表（管理员） */
+    @GetMapping("/users/deleted")
+    public Result<List<Map<String, Object>>> deletedUsers() {
+        Permission.admin();
+        return Result.ok(userRestoreService.listDeleted());
+    }
+
+    /** 从回收站恢复（管理员） */
+    @PostMapping("/users/deleted/{id}/restore")
+    public Result<Void> restoreDeleted(@PathVariable Long id) {
+        Permission.admin();
+        boolean ok = userRestoreService.restoreById(id);
+        if (!ok) {
+            throw new BizException(404, "账号不存在或未被删除");
+        }
+        auditService.record("user_restore", String.valueOf(id), "从回收站恢复账号");
+        return Result.ok();
+    }
+
+    /** 恢复被删除的账号（管理员）：逻辑删除的账号无法直接重新创建，这里把它复活 */
+    @PostMapping("/users/restore")
+    public Result<Map<String, Object>> restoreUser(@RequestBody Map<String, String> body) {
+        Permission.admin();
+        Map<String, Object> r = userRestoreService.restore(
+                body.get("username"), body.get("password"), body.get("realName"), body.get("dept"));
+        auditService.record("user_restore", String.valueOf(r.get("username")),
+                "恢复账号 " + r.get("username") + "（" + (Boolean.TRUE.equals(r.get("restored")) ? "取消删除" : "新建") + "）");
+        return Result.ok(r);
     }
 
     /** 新增学生（教师：自动归入本班且只能是学生；管理员：可指定班级与角色） */
