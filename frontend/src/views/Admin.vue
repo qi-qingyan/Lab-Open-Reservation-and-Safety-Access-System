@@ -8,6 +8,9 @@
         <el-button style="margin-right:8px" @click="load">搜索</el-button>
         <el-button type="success" plain @click="openCreate">新增学生</el-button>
         <el-button type="primary" plain @click="importVisible = true">导入学生（Excel）</el-button>
+        <el-badge v-if="store.isAdmin" :value="pendingCount" :hidden="pendingCount === 0" style="margin-left:8px">
+          <el-button type="warning" plain @click="openAudit">注册审核</el-button>
+        </el-badge>
         <el-button v-if="store.isAdmin" @click="exportUsers">导出用户</el-button>
         <el-button v-if="selected.length" type="primary" plain @click="openBatch">
           批量设置班级（{{ selected.length }}）
@@ -59,6 +62,30 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 注册审核 -->
+    <el-dialog v-model="auditVisible" title="教师注册审核" width="620px">
+      <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
+        title="教师自助注册后处于待审核状态，通过后才能登录；驳回则账号停用。" />
+      <el-table :data="pendingList" size="small" max-height="360">
+        <el-table-column prop="username" label="用户名" width="150" />
+        <el-table-column prop="realName" label="姓名" width="110" />
+        <el-table-column label="角色" width="90">
+          <template #default="{ row }">{{ roleText(row.role) }}</template>
+        </el-table-column>
+        <el-table-column prop="createdAt" label="注册时间" width="180" />
+        <el-table-column label="操作" width="170">
+          <template #default="{ row }">
+            <el-button size="small" type="success" @click="approveUser(row)">通过</el-button>
+            <el-button size="small" type="danger" plain @click="rejectUser(row)">驳回</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-if="!pendingList.length" description="暂无待审核账号" />
+      <template #footer>
+        <el-button @click="auditVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 新增 / 编辑学生 -->
     <el-dialog v-model="userVisible" :title="userForm.id ? '编辑学生' : '新增学生'" width="480px">
@@ -281,6 +308,43 @@ async function removeUser(row) {
   }
 }
 
+const auditVisible = ref(false)
+const pendingList = ref([])
+const pendingCount = ref(0)
+
+async function loadPending() {
+  try {
+    pendingCount.value = (await http.get('/admin/audit/pending/count')).count || 0
+  } catch { pendingCount.value = 0 }
+}
+
+async function openAudit() {
+  auditVisible.value = true
+  pendingList.value = await http.get('/admin/audit/pending')
+}
+
+async function approveUser(row) {
+  try {
+    await http.post(`/admin/audit/${row.id}/approve`, {})
+    ElMessage.success(`已通过：${row.realName}（${row.username}）`)
+    await openAudit()
+    await loadPending()
+    await load()
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function rejectUser(row) {
+  try {
+    await ElMessageBox.confirm(`确定驳回「${row.realName}」的注册吗？账号将被停用。`, '驳回注册', { type: 'warning' })
+  } catch { return }
+  try {
+    await http.post(`/admin/audit/${row.id}/reject`, {})
+    ElMessage.success('已驳回')
+    await openAudit()
+    await loadPending()
+  } catch (e) { ElMessage.error(e.message) }
+}
+
 async function load() {
   const res = await http.get('/admin/users', { params: { keyword: keyword.value || undefined } })
   rows.value = res.list || []
@@ -459,5 +523,5 @@ async function exportUsers() {
   } catch (e) { ElMessage.error(e.message) }
 }
 
-onMounted(load)
+onMounted(() => { load(); loadPending() })
 </script>

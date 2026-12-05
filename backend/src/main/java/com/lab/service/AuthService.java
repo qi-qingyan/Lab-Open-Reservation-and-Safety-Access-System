@@ -30,6 +30,9 @@ public class AuthService {
         if (user.getStatus() != null && user.getStatus() == 0) {
             throw new BizException(403, "账号已被停用，请联系管理员");
         }
+        if (user.getStatus() != null && user.getStatus() == 2) {
+            throw new BizException(403, "账号正在等待管理员审核，请耐心等待或联系管理员");
+        }
         String token = jwtUtil.create(user.getId(), user.getUsername(), user.getRole());
         return new LoginResponse(token, user.getId(), user.getUsername(), user.getRealName(),
                 user.getRole(), user.getDept(), user.getCreditScore());
@@ -51,10 +54,15 @@ public class AuthService {
         user.setRole(role);
         user.setDept(req.getDept());
         user.setCreditScore(100);
-        user.setStatus(1);
+        // 教师注册需要管理员审核：status 2 = 待审核；学生注册直接可用
+        boolean needApproval = "TEACHER".equals(role);
+        user.setStatus(needApproval ? 2 : 1);
         user.setDeleted(0);
         user.setCreatedAt(LocalDateTime.now());
         userMapper.insert(user);
+        if (needApproval) {
+            return LoginResponse.pending(user.getId(), user.getUsername(), user.getRealName(), role);
+        }
         String token = jwtUtil.create(user.getId(), user.getUsername(), user.getRole());
         return new LoginResponse(token, user.getId(), user.getUsername(), user.getRealName(),
                 user.getRole(), user.getDept(), user.getCreditScore());
