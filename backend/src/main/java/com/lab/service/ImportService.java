@@ -110,6 +110,11 @@ public class ImportService {
     /** 解析并导入 */
     @Transactional
     public Map<String, Object> importUsers(MultipartFile file, String defaultRole) {
+        return importUsers(file, defaultRole, null);
+    }
+
+    /** @param forceDept 非空时强制把导入的学生归到该班级（教师导入时使用） */
+    public Map<String, Object> importUsers(MultipartFile file, String defaultRole, String forceDept) {
         if (file == null || file.isEmpty()) {
             throw new BizException(400, "请上传 Excel 文件");
         }
@@ -220,7 +225,8 @@ public class ImportService {
                 u.setPassword(encoder.encode(password.isEmpty() ? DEFAULT_PASSWORD : password));
                 u.setRealName(realName);
                 u.setRole(role);
-                u.setDept(dept.isEmpty() ? null : dept);
+                String finalDept = forceDept != null && !forceDept.isBlank() ? forceDept : dept;
+                u.setDept(finalDept.isEmpty() ? null : finalDept);
                 u.setCreditScore(100);
                 u.setStatus(1);
                 u.setDeleted(0);

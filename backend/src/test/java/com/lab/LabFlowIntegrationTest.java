@@ -317,10 +317,10 @@ class LabFlowIntegrationTest {
     @Order(9)
     @DisplayName("管理员重置密码为 123456，教师无权重置")
     void resetPassword() {
-        // 找到学生帐号
-        JsonNode users = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
+        // 找到学生帐号（管理员视角能看到全部）
+        JsonNode users = call(HttpMethod.GET, "/api/admin/users", null, adminToken, null);
         long studentId = 0;
-        for (JsonNode u : users.path("data")) {
+        for (JsonNode u : users.path("data").path("list")) {
             if ("student".equals(u.path("username").asText())) {
                 studentId = u.path("id").asLong();
             }
@@ -351,36 +351,45 @@ class LabFlowIntegrationTest {
     void deptPlanning() {
         String studentToken2 = login("student", "123456");
 
-        JsonNode users = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
+        // 管理员视角拿 id（管理员可见全部）
+        JsonNode users = call(HttpMethod.GET, "/api/admin/users", null, adminToken, null);
         long studentId = 0;
         long teacherId = 0;
-        for (JsonNode u : users.path("data")) {
+        String teacherDept = "";
+        for (JsonNode u : users.path("data").path("list")) {
             if ("student".equals(u.path("username").asText())) {
                 studentId = u.path("id").asLong();
             }
             if ("teacher".equals(u.path("username").asText())) {
                 teacherId = u.path("id").asLong();
+                teacherDept = u.path("dept").asText();
             }
         }
+        assertThat(studentId).isPositive();
+        assertThat(teacherId).isPositive();
 
-        // 单个设置
+        // 管理员把学生归到教师所在班级（这样教师才有权管理）
+        call(HttpMethod.POST, "/api/admin/users/" + studentId + "/dept",
+                Map.of("dept", teacherDept), adminToken, null);
+
+        // 教师给本班学生设置班级
         JsonNode single = call(HttpMethod.POST, "/api/admin/users/" + studentId + "/dept",
-                Map.of("dept", "计算机应用工程专升本2班"), teacherToken, null);
+                Map.of("dept", teacherDept), teacherToken, null);
         assertThat(single.path("code").asInt()).isEqualTo(0);
 
         JsonNode after = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
         boolean okSingle = false;
-        for (JsonNode u : after.path("data")) {
+        for (JsonNode u : after.path("data").path("list")) {
             if (u.path("id").asLong() == studentId) {
-                okSingle = "计算机应用工程专升本2班".equals(u.path("dept").asText());
+                okSingle = teacherDept.equals(u.path("dept").asText());
             }
         }
         assertThat(okSingle).isTrue();
 
-        // 批量设置
+        // 批量设置：教师账号不在可管理范围（只有学生），因此只更新学生 1 条
         JsonNode batch = call(HttpMethod.POST, "/api/admin/users/dept-batch",
-                Map.of("dept", "网络工程1班", "userIds", List.of(studentId, teacherId)), teacherToken, null);
-        assertThat(batch.path("data").path("updated").asInt()).isGreaterThanOrEqualTo(2);
+                Map.of("dept", teacherDept, "userIds", List.of(studentId, teacherId)), teacherToken, null);
+        assertThat(batch.path("data").path("updated").asInt()).isGreaterThanOrEqualTo(1);
 
         // 学生越权
         JsonNode denied = call(HttpMethod.POST, "/api/admin/users/" + teacherId + "/dept",
@@ -449,5 +458,77 @@ class LabFlowIntegrationTest {
         var denied = rest.exchange("/api/admin/users/import", HttpMethod.POST,
                 new HttpEntity<>(body, stuHeaders), String.class);
         assertThat(denied.getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test
+    @Order(12)
+    @DisplayName("数据范围：教师只看本班学生并能管理，管理员可见全部；支持姓名搜索")
+    void dataScope() {
+        // 拿到用户清单（管理员）
+        JsonNode all = call(HttpMethod.GET, "/api/admin/users", null, adminToken, null);
+        long teacherId = 0, otherClassStudentId = 0, ownClassStudentId = 0;
+        String classOfTeacher = "计算机应用工程专升本2班";
+        for (JsonNode u : all.path("data").path("list")) {
+            String uname = u.path("username").asText();
+            if ("teacher".equals(uname)) {
+                teacherId = u.path("id").asLong();
+            }
+            if ("it_import_02".equals(uname)) {
+                otherClassStudentId = u.path("id").asLong();   // 网络工程1班
+            }
+            if ("it_import_01".equals(uname)) {
+                ownClassStudentId = u.path("id").asLong();     // 计算机应用工程专升本2班
+            }
+        }
+        assertThat(teacherId).isPositive();
+        assertThat(otherClassStudentId).isPositive();
+        assertThat(ownClassStudentId).isPositive();
+
+        // 管理员把教师归到目标班级
+        call(HttpMethod.POST, "/api/admin/users/" + teacherId + "/dept",
+                Map.of("dept", classOfTeacher), adminToken, null);
+
+        // 1) 教师范围：只看到本班学生 + 自己
+        JsonNode mine = call(HttpMethod.GET, "/api/admin/users", null, teacherToken, null);
+        assertThat(mine.path("data").path("scope").asText()).isEqualTo("CLASS");
+        assertThat(mine.path("data").path("teacherDept").asText()).isEqualTo(classOfTeacher);
+        boolean hasOtherClass = false;
+        for (JsonNode u : mine.path("data").path("list")) {
+            if ("STUDENT".equals(u.path("role").asText())
+                    && !classOfTeacher.equals(u.path("dept").asText())) {
+                hasOtherClass = true;
+            }
+        }
+        assertThat(hasOtherClass).isFalse();
+
+        // 2) 管理员范围：全部
+        JsonNode adminView = call(HttpMethod.GET, "/api/admin/users", null, adminToken, null);
+        assertThat(adminView.path("data").path("scope").asText()).isEqualTo("ALL");
+        assertThat(adminView.path("data").path("list").size()).isGreaterThanOrEqualTo(5);
+
+        // 3) 搜索：本班学生能搜到，别班搜不到
+        JsonNode hit = call(HttpMethod.GET, "/api/admin/users?keyword=测试学生一", null, teacherToken, null);
+        assertThat(hit.path("data").path("list").size()).isGreaterThanOrEqualTo(1);
+
+        JsonNode miss = call(HttpMethod.GET, "/api/admin/users?keyword=测试学生二", null, teacherToken, null);
+        assertThat(miss.path("data").path("list").size()).isEqualTo(0);
+
+        // 4) 教师改别班学生 -> 403
+        JsonNode denied = call(HttpMethod.POST, "/api/admin/users/" + otherClassStudentId + "/dept",
+                Map.of("dept", "乱改"), teacherToken, null);
+        assertThat(denied.path("code").asInt()).isEqualTo(403);
+
+        // 5) 教师改本班学生 -> 允许
+        JsonNode ok = call(HttpMethod.POST, "/api/admin/users/" + ownClassStudentId + "/dept",
+                Map.of("dept", classOfTeacher), teacherToken, null);
+        assertThat(ok.path("code").asInt()).isEqualTo(0);
+
+        // 6) 教师重置本班学生密码可以，重置别班 403
+        JsonNode resetOwn = call(HttpMethod.POST,
+                "/api/admin/users/" + ownClassStudentId + "/reset-password", Map.of(), teacherToken, null);
+        assertThat(resetOwn.path("code").asInt()).isEqualTo(0);
+        JsonNode resetOther = call(HttpMethod.POST,
+                "/api/admin/users/" + otherClassStudentId + "/reset-password", Map.of(), teacherToken, null);
+        assertThat(resetOther.path("code").asInt()).isEqualTo(403);
     }
 }

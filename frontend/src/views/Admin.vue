@@ -3,6 +3,9 @@
     <div class="toolbar">
       <h3 style="margin:0">用户管理</h3>
       <span>
+        <el-input v-model="keyword" placeholder="搜索姓名 / 用户名 / 班级" clearable
+                  style="width:240px;margin-right:8px" @keyup.enter="load" @clear="load" />
+        <el-button style="margin-right:8px" @click="load">搜索</el-button>
         <el-button type="primary" plain @click="importVisible = true">导入学生（Excel）</el-button>
         <el-button v-if="store.isAdmin" @click="exportUsers">导出用户</el-button>
         <el-button v-if="selected.length" type="primary" plain @click="openBatch">
@@ -13,6 +16,11 @@
         <el-button text @click="load">刷新</el-button>
       </span>
     </div>
+
+    <el-alert v-if="scope === 'CLASS'" type="warning" :closable="false" show-icon style="margin-bottom:12px"
+      :title="'当前数据范围：' + scopeName + '（' + (teacherDept || '未设置班级') + '）—— 你只能查看和修改本班学生'" />
+    <el-alert v-else type="info" :closable="false" show-icon style="margin-bottom:12px"
+      title="当前数据范围：全部用户（管理员可查看与修改所有人）" />
 
     <el-table :data="rows" stripe @selection-change="onSelect">
       <el-table-column type="selection" width="46" :selectable="(row) => row.role !== 'ADMIN' && row.role !== 'DEPT'" />
@@ -41,11 +49,11 @@
       </el-table-column>
       <el-table-column label="操作" width="420">
         <template #default="{ row }">
-          <el-button v-if="store.isAdmin" size="small" @click="toggle(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
-          <el-button v-if="store.isAdmin" size="small" type="danger" plain @click="resetPassword(row)">重置密码</el-button>
-          <el-button v-if="store.isAdmin" size="small" type="success" plain @click="quickCredit(row, 5, '管理员奖励')">+5</el-button>
-          <el-button v-if="store.isAdmin" size="small" type="danger" plain @click="quickCredit(row, -5, '违规扣分')">-5</el-button>
-          <el-button v-if="store.isAdmin" size="small" type="primary" plain @click="openAdjust(row)">调分</el-button>
+          <el-button v-if="store.isStaff" size="small" @click="toggle(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
+          <el-button v-if="store.isStaff" size="small" type="danger" plain @click="resetPassword(row)">重置密码</el-button>
+          <el-button v-if="store.isStaff" size="small" type="success" plain @click="quickCredit(row, 5, '奖励')">+5</el-button>
+          <el-button v-if="store.isStaff" size="small" type="danger" plain @click="quickCredit(row, -5, '违规扣分')">-5</el-button>
+          <el-button v-if="store.isStaff" size="small" type="primary" plain @click="openAdjust(row)">调分</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -152,6 +160,10 @@ import { roleText } from '../utils/format'
 
 const rows = ref([])
 const selected = ref([])
+const keyword = ref('')
+const scope = ref('ALL')
+const scopeName = ref('全部用户')
+const teacherDept = ref('')
 const deptOptions = ref(['计算机应用工程专升本2班', '计算机应用工程专升本1班', '网络工程1班', '软件工程2班', '人工智能1班'])
 
 const deptVisible = ref(false)
@@ -183,7 +195,11 @@ function creditType(score) {
 function onSelect(list) { selected.value = list }
 
 async function load() {
-  rows.value = await http.get('/admin/users')
+  const res = await http.get('/admin/users', { params: { keyword: keyword.value || undefined } })
+  rows.value = res.list || []
+  scope.value = res.scope || 'ALL'
+  scopeName.value = res.scopeName || '全部用户'
+  teacherDept.value = res.teacherDept || ''
   const ds = [...new Set(rows.value.map((u) => u.dept).filter(Boolean))]
   if (ds.length) deptOptions.value = [...new Set([...deptOptions.value, ...ds])]
 }

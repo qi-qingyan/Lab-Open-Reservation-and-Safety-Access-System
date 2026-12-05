@@ -9,6 +9,7 @@ import com.lab.service.AuditService;
 import com.lab.service.CreditService;
 import com.lab.service.DemoDataService;
 import com.lab.service.ImportService;
+import com.lab.service.UserScopeService;
 import com.lab.service.NoShowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -36,24 +37,27 @@ public class AdminController {
     private final AuditService auditService;
     private final DemoDataService demoDataService;
     private final ImportService importService;
+    private final UserScopeService userScopeService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
+    /** 用户列表：管理员看全部；教师只看本班学生 + 自己；支持按姓名/用户名/班级搜索 */
     @GetMapping("/users")
-    public Result<List<User>> users() {
-        // 教师也需要看到学生列表以便规划班级，敏感操作仍然只允许管理员
-        Permission.staff();
-        List<User> list = userMapper.selectList(new LambdaQueryWrapper<User>().orderByAsc(User::getId));
-        list.forEach(u -> u.setPassword(null));
-        return Result.ok(list);
+    public Result<Map<String, Object>> users(@RequestParam(required = false) String keyword) {
+        var op = Permission.staff();
+        List<User> list = userScopeService.visibleUsers(op, keyword);
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("list", list);
+        data.put("scope", userScopeService.isAdmin(op) ? "ALL" : "CLASS");
+        data.put("scopeName", userScopeService.isAdmin(op) ? "全部用户" : "本班学生");
+        data.put("teacherDept", userScopeService.teacherDept(op));
+        return Result.ok(data);
     }
 
     @PostMapping("/users/{id}/status")
     public Result<Void> setStatus(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
-        Permission.admin();
+        var op = Permission.staff();
         User u = userMapper.selectById(id);
-        if (u == null) {
-            throw new BizException(404, "用户不存在");
-        }
+        userScopeService.assertCanManage(op, u);
         u.setStatus(body.getOrDefault("status", 1));
         userMapper.updateById(u);
         auditService.record("user_status", String.valueOf(id), "状态改为 " + u.getStatus());
@@ -62,7 +66,8 @@ public class AdminController {
 
     @PostMapping("/users/{id}/credit")
     public Result<Map<String, Object>> adjustCredit(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        Permission.admin();
+        var op = Permission.staff();
+        userScopeService.assertCanManage(op, userMapper.selectById(id));
         int delta = Integer.parseInt(String.valueOf(body.getOrDefault("delta", 0)));
         String reason = String.valueOf(body.getOrDefault("reason", "管理员调整"));
         int score = creditService.change(id, delta, reason);
@@ -71,16 +76,14 @@ public class AdminController {
     }
 
     /**
-     * 重置他人密码为 123456（仅管理员）。
-     * 目标账号必须是学生/教师，管理员账号需走修改密码流程，避免互相改密。
+     * 重置他人密码为 123456。
+     * 管理员可重置学生/教师；教师只能重置本班学生。
      */
     @PostMapping("/users/{id}/reset-password")
     public Result<Map<String, Object>> resetPassword(@PathVariable Long id) {
-        Permission.admin();
+        var op = Permission.staff();
         User target = userMapper.selectById(id);
-        if (target == null) {
-            throw new BizException(404, "用户不存在");
-        }
+        userScopeService.assertCanManage(op, target);
         if ("ADMIN".equals(target.getRole()) || "DEPT".equals(target.getRole())) {
             throw new BizException(403, "管理员账号不支持被重置，请使用修改密码");
         }
@@ -93,19 +96,13 @@ public class AdminController {
 
     /**
      * 规划学生院系班级（教师/管理员）。
-     * 只能改学生与教师的院系，管理员账号需管理员权限才可修改。
+     * 教师只能改本班学生；管理员可改所有学生与教师账号。
      */
     @PostMapping("/users/{id}/dept")
     public Result<Void> updateDept(@PathVariable Long id, @RequestBody Map<String, String> body) {
         var operator = Permission.staff();
         User target = userMapper.selectById(id);
-        if (target == null) {
-            throw new BizException(404, "用户不存在");
-        }
-        if ("ADMIN".equals(target.getRole()) || "DEPT".equals(target.getRole())) {
-            // 只有管理员能调整管理员账号的院系
-            Permission.admin();
-        }
+        userScopeService.assertCanManage(operator, target);
         String dept = body.getOrDefault("dept", "").trim();
         if (dept.length() > 60) {
             throw new BizException(400, "院系班级名称过长（最多 60 字）");

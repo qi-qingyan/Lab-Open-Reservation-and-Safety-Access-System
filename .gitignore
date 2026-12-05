@@ -40,3 +40,5 @@ mobile/dist/
 docs/preview*.png
 
 docs/shots/
+
+scripts/*.log
