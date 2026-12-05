@@ -44,3 +44,5 @@ docs/shots/
 scripts/*.log
 
 docs/demo/_shot-*
+
+frontend/dist-demo/
