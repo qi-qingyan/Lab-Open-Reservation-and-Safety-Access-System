@@ -42,3 +42,5 @@ docs/preview*.png
 docs/shots/
 
 scripts/*.log
+
+docs/demo/_shot-*

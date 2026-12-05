@@ -1,0 +1,76 @@
+name: Release Portable
+
+# 打 tag（v1.0.0 之类）或手动触发时，自动构建 Windows 便携版并发布到 Releases
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布到的 tag（默认用当前 SHA 生成）'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 构建 Windows 便携版
+    runs-on: windows-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 构建便携包（jar → jlink → jpackage → zip）
+        shell: pwsh
+        run: |
+          ./scripts/ci-build-portable.ps1 -OutDir dist
+
+      - name: 显示产物大小
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
+
+      - name: 发布到 Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "实验室预约系统 ${{ github.ref_name }}"
+          body: |
+            ## 实验室开放预约与安全准入系统 · 便携版
+
+            **下载 `LabReservation-portable.zip`，解压后双击 `启动.bat` 即可使用。**
+
+            | 项目 | 说明 |
+            | --- | --- |
+            | 运行环境 | Windows 10/11 64 位 |
+            | 依赖 | 无需安装 Java / MySQL / Node，**解压即用** |
+            | 端口 | 8080（被占用时改 `启动.bat` 里的 `--server.port`） |
+
+            ### 演示账号
+            | 角色 | 账号 | 密码 |
+            | --- | --- | --- |
+            | 管理员 | `admin` | `admin123` |
+            | 教师 | `teacher` | `teacher123` |
+            | 学生 | `student` | `student123` |
+            | 院系管理员 | `dept` | `dept123` |
+
+            ### 压缩包内还包含
+            - `文档/01-项目介绍.pdf` 系统功能说明
+            - `文档/02-答辩演示脚本.docx` 14 分钟答辩流程
+            - `文档/03-代码导读.pdf` 代码结构与阅读路径
+            - `文档/04-答辩题库.pdf` 30 问标准答案
+            - `文档/05-调用链图/` 预约 / 门禁 / 登录时序图
+            - `文档/06-逐行注释/` 核心代码注释版
+          files: dist/LabReservation-portable.zip
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
