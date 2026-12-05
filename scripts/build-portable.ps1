@@ -80,7 +80,16 @@ timeout /t 2 >nul
 "@
 [IO.File]::WriteAllText((Join-Path $finalDir '停止.bat'), $stopBat, [Text.Encoding]::Default)
 
+# ---- 一键清空数据 ----
+$clearSrc = Join-Path $proj 'scripts\清空数据.bat'
+if (Test-Path $clearSrc) {
+    $clearTxt = [IO.File]::ReadAllText($clearSrc, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText((Join-Path $finalDir '清空数据.bat'), $clearTxt, [Text.Encoding]::GetEncoding(936))
+    Write-Host '  + 清空数据.bat'
+}
+
 # ---- 文档 ----
+
 $docDir = Join-Path $finalDir '文档'
 New-Item -ItemType Directory -Force -Path $docDir | Out-Null
 
