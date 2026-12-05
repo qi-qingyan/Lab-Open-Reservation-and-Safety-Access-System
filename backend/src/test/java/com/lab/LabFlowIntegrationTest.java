@@ -531,4 +531,85 @@ class LabFlowIntegrationTest {
                 "/api/admin/users/" + otherClassStudentId + "/reset-password", Map.of(), teacherToken, null);
         assertThat(resetOther.path("code").asInt()).isEqualTo(403);
     }
+
+    @Test
+    @Order(13)
+    @DisplayName("教师/管理员可新增、改学号与姓名、删除学生（受班级范围约束）")
+    void userCrud() {
+        String class2 = "计算机应用工程专升本2班";
+        // 让 teacher 归属 2 班（管理员操作）
+        JsonNode all = call(HttpMethod.GET, "/api/admin/users", null, adminToken, null);
+        long teacherId = 0;
+        for (JsonNode u : all.path("data").path("list")) {
+            if ("teacher".equals(u.path("username").asText())) {
+                teacherId = u.path("id").asLong();
+            }
+        }
+        call(HttpMethod.POST, "/api/admin/users/" + teacherId + "/dept", Map.of("dept", class2), adminToken, null);
+
+        // 1) 教师新增学生：强制学生角色 + 自动本班
+        JsonNode created = call(HttpMethod.POST, "/api/admin/users", Map.of(
+                "username", "it_crud_01", "realName", "新增学生", "dept", "别的班", "role", "ADMIN"), teacherToken, null);
+        assertThat(created.path("code").asInt()).isEqualTo(0);
+        long newId = created.path("data").path("id").asLong();
+        assertThat(newId).isPositive();
+
+        JsonNode list = call(HttpMethod.GET, "/api/admin/users?keyword=it_crud_01", null, teacherToken, null);
+        JsonNode row = list.path("data").path("list").get(0);
+        assertThat(row.path("role").asText()).isEqualTo("STUDENT");
+        assertThat(row.path("dept").asText()).isEqualTo(class2);
+
+        // 默认密码可登录
+        JsonNode login = call(HttpMethod.POST, "/api/auth/login",
+                Map.of("username", "it_crud_01", "password", "123456"), null, null);
+        assertThat(login.path("code").asInt()).isEqualTo(0);
+
+        // 2) 改学号 + 姓名
+        JsonNode updated = call(HttpMethod.PUT, "/api/admin/users/" + newId, Map.of(
+                "username", "it_crud_02", "realName", "改名学生", "dept", class2, "role", "STUDENT"), teacherToken, null);
+        assertThat(updated.path("code").asInt()).isEqualTo(0);
+
+        JsonNode after = call(HttpMethod.GET, "/api/admin/users?keyword=it_crud_02", null, teacherToken, null);
+        assertThat(after.path("data").path("list").size()).isEqualTo(1);
+        assertThat(after.path("data").path("list").get(0).path("realName").asText()).isEqualTo("改名学生");
+
+        // 3) 学号重复 -> 409
+        JsonNode dup = call(HttpMethod.POST, "/api/admin/users", Map.of(
+                "username", "it_crud_02", "realName", "重复学号", "dept", class2), adminToken, null);
+        assertThat(dup.path("code").asInt()).isEqualTo(409);
+
+        // 4) 教师改别班学生 -> 403
+        JsonNode all2 = call(HttpMethod.GET, "/api/admin/users", null, adminToken, null);
+        long otherClassId = 0;
+        for (JsonNode u : all2.path("data").path("list")) {
+            if ("it_import_02".equals(u.path("username").asText())) {
+                otherClassId = u.path("id").asLong();
+            }
+        }
+        assertThat(otherClassId).isPositive();
+        JsonNode denied = call(HttpMethod.PUT, "/api/admin/users/" + otherClassId, Map.of(
+                "username", "it_import_02", "realName", "越权改名", "role", "STUDENT"), teacherToken, null);
+        assertThat(denied.path("code").asInt()).isEqualTo(403);
+
+        // 5) 教师删除本班学生
+        JsonNode deleted = call(HttpMethod.DELETE, "/api/admin/users/" + newId, null, teacherToken, null);
+        assertThat(deleted.path("code").asInt()).isEqualTo(0);
+        JsonNode gone = call(HttpMethod.GET, "/api/admin/users?keyword=it_crud_02", null, adminToken, null);
+        assertThat(gone.path("data").path("list").size()).isEqualTo(0);
+
+        // 6) 管理员账号不可删除（删自己 400；删其他管理员/DEPT 403）
+        JsonNode delSelf = call(HttpMethod.DELETE, "/api/admin/users/1", null, adminToken, null);
+        assertThat(delSelf.path("code").asInt()).isEqualTo(400);
+
+        long deptUserId = 0;
+        for (JsonNode u : all2.path("data").path("list")) {
+            if ("DEPT".equals(u.path("role").asText())) {
+                deptUserId = u.path("id").asLong();
+            }
+        }
+        if (deptUserId > 0) {
+            JsonNode delOther = call(HttpMethod.DELETE, "/api/admin/users/" + deptUserId, null, adminToken, null);
+            assertThat(delOther.path("code").asInt()).isEqualTo(403);
+        }
+    }
 }

@@ -3,19 +3,23 @@ package com.lab.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.lab.common.BizException;
 import com.lab.common.Result;
+import com.lab.dto.UserSaveRequest;
+import com.lab.entity.Reservation;
 import com.lab.entity.User;
+import com.lab.mapper.ReservationMapper;
 import com.lab.mapper.UserMapper;
 import com.lab.service.AuditService;
 import com.lab.service.CreditService;
 import com.lab.service.DemoDataService;
 import com.lab.service.ImportService;
-import com.lab.service.UserScopeService;
 import com.lab.service.NoShowService;
+import com.lab.service.UserScopeService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -38,6 +42,7 @@ public class AdminController {
     private final DemoDataService demoDataService;
     private final ImportService importService;
     private final UserScopeService userScopeService;
+    private final ReservationMapper reservationMapper;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     /** 用户列表：管理员看全部；教师只看本班学生 + 自己；支持按姓名/用户名/班级搜索 */
@@ -73,6 +78,107 @@ public class AdminController {
         int score = creditService.change(id, delta, reason);
         auditService.record("credit_adjust", String.valueOf(id), "delta=" + delta + " reason=" + reason);
         return Result.ok(Map.of("creditScore", score));
+    }
+
+    /** 新增学生（教师：自动归入本班且只能是学生；管理员：可指定班级与角色） */
+    @PostMapping("/users")
+    public Result<Map<String, Object>> createUser(@Valid @RequestBody UserSaveRequest req) {
+        var op = Permission.staff();
+        String username = req.getUsername().trim();
+        if (userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getUsername, username)) > 0) {
+            throw new BizException(409, "学号（用户名）已存在");
+        }
+
+        boolean admin = userScopeService.isAdmin(op);
+        String role = admin ? normalizeRole(req.getRole()) : "STUDENT";
+        String dept = admin ? req.getDept() : userScopeService.teacherDept(op);
+        if (!admin && (dept == null || dept.isBlank())) {
+            throw new BizException(400, "你的账号还没设置班级，请先让管理员设置后再添加学生");
+        }
+
+        User u = new User();
+        u.setUsername(username);
+        u.setPassword(encoder.encode(isBlank(req.getPassword()) ? DEFAULT_PASSWORD : req.getPassword().trim()));
+        u.setRealName(req.getRealName().trim());
+        u.setRole(role);
+        u.setDept(isBlank(dept) ? null : dept.trim());
+        u.setCreditScore(100);
+        u.setStatus(1);
+        u.setDeleted(0);
+        u.setCreatedAt(java.time.LocalDateTime.now());
+        userMapper.insert(u);
+
+        auditService.record("user_create", String.valueOf(u.getId()),
+                "新增 " + u.getRealName() + "（" + u.getUsername() + "，" + u.getRole() + "）");
+        return Result.ok(Map.of("id", u.getId(), "username", u.getUsername(),
+                "defaultPassword", DEFAULT_PASSWORD));
+    }
+
+    /** 编辑学生：学号（用户名）、姓名、班级（管理员可改），密码留空则不修改 */
+    @PutMapping("/users/{id}")
+    public Result<Void> updateUser(@PathVariable Long id, @Valid @RequestBody UserSaveRequest req) {
+        var op = Permission.staff();
+        User target = userMapper.selectById(id);
+        userScopeService.assertCanManage(op, target);
+
+        String username = req.getUsername().trim();
+        if (!username.equals(target.getUsername())) {
+            Long dup = userMapper.selectCount(new LambdaQueryWrapper<User>()
+                    .eq(User::getUsername, username).ne(User::getId, id));
+            if (dup != null && dup > 0) {
+                throw new BizException(409, "学号（用户名）已被占用");
+            }
+        }
+        String before = target.getRealName() + "（" + target.getUsername() + "）";
+        target.setUsername(username);
+        target.setRealName(req.getRealName().trim());
+
+        boolean admin = userScopeService.isAdmin(op);
+        if (admin) {
+            if (!isBlank(req.getDept())) {
+                target.setDept(req.getDept().trim());
+            }
+            if (!isBlank(req.getRole())) {
+                target.setRole(normalizeRole(req.getRole()));
+            }
+        }
+        if (!isBlank(req.getPassword())) {
+            if (req.getPassword().trim().length() < 6) {
+                throw new BizException(400, "密码至少 6 位");
+            }
+            target.setPassword(encoder.encode(req.getPassword().trim()));
+        }
+        userMapper.updateById(target);
+
+        auditService.record("user_update", String.valueOf(id),
+                before + " → " + target.getRealName() + "（" + target.getUsername() + "）");
+        return Result.ok();
+    }
+
+    /** 删除学生（逻辑删除）。存在进行中的预约时禁止删除 */
+    @DeleteMapping("/users/{id}")
+    public Result<Void> deleteUser(@PathVariable Long id) {
+        var op = Permission.staff();
+        User target = userMapper.selectById(id);
+        userScopeService.assertCanManage(op, target);
+
+        if (target.getId().equals(op.id())) {
+            throw new BizException(400, "不能删除自己的账号");
+        }
+        if ("ADMIN".equals(target.getRole()) || "DEPT".equals(target.getRole())) {
+            throw new BizException(403, "管理员账号不允许删除");
+        }
+        Long active = reservationMapper.selectCount(new LambdaQueryWrapper<Reservation>()
+                .eq(Reservation::getUserId, id)
+                .in(Reservation::getStatus, List.of("PENDING", "APPROVED")));
+        if (active != null && active > 0) {
+            throw new BizException(409, "该学生还有 " + active + " 条进行中的预约，请先取消后再删除");
+        }
+
+        userMapper.deleteById(id);
+        auditService.record("user_delete", String.valueOf(id),
+                "删除 " + target.getRealName() + "（" + target.getUsername() + "）");
+        return Result.ok();
     }
 
     /**
@@ -145,6 +251,21 @@ public class AdminController {
         }
         auditService.record("dept_batch", dept, "批量设置 " + updated.size() + " 人的院系班级（操作人 " + operator.username() + "）");
         return Result.ok(Map.of("updated", updated.size(), "dept", dept));
+    }
+
+    private boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private String normalizeRole(String role) {
+        if (isBlank(role)) {
+            return "STUDENT";
+        }
+        String r = role.trim().toUpperCase();
+        if (!List.of("STUDENT", "TEACHER", "ADMIN", "DEPT").contains(r)) {
+            throw new BizException(400, "角色不合法");
+        }
+        return r;
     }
 
     /** 下载批量导入模板（教师/管理员） */

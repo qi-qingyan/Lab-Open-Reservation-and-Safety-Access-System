@@ -6,6 +6,7 @@
         <el-input v-model="keyword" placeholder="搜索姓名 / 用户名 / 班级" clearable
                   style="width:240px;margin-right:8px" @keyup.enter="load" @clear="load" />
         <el-button style="margin-right:8px" @click="load">搜索</el-button>
+        <el-button type="success" plain @click="openCreate">新增学生</el-button>
         <el-button type="primary" plain @click="importVisible = true">导入学生（Excel）</el-button>
         <el-button v-if="store.isAdmin" @click="exportUsers">导出用户</el-button>
         <el-button v-if="selected.length" type="primary" plain @click="openBatch">
@@ -47,16 +48,49 @@
           <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">{{ row.status === 1 ? '正常' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="420">
+      <el-table-column label="操作" width="520">
         <template #default="{ row }">
+          <el-button v-if="store.isStaff" size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>
+          <el-button v-if="store.isStaff" size="small" type="danger" plain @click="removeUser(row)">删除</el-button>
           <el-button v-if="store.isStaff" size="small" @click="toggle(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
-          <el-button v-if="store.isStaff" size="small" type="danger" plain @click="resetPassword(row)">重置密码</el-button>
+          <el-button v-if="store.isStaff" size="small" type="warning" plain @click="resetPassword(row)">重置密码</el-button>
           <el-button v-if="store.isStaff" size="small" type="success" plain @click="quickCredit(row, 5, '奖励')">+5</el-button>
           <el-button v-if="store.isStaff" size="small" type="danger" plain @click="quickCredit(row, -5, '违规扣分')">-5</el-button>
-          <el-button v-if="store.isStaff" size="small" type="primary" plain @click="openAdjust(row)">调分</el-button>
         </template>
       </el-table-column>
     </el-table>
+
+    <!-- 新增 / 编辑学生 -->
+    <el-dialog v-model="userVisible" :title="userForm.id ? '编辑学生' : '新增学生'" width="480px">
+      <el-form label-width="90px">
+        <el-form-item label="学号">
+          <el-input v-model="userForm.username" placeholder="3~32 位字母、数字或下划线" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="姓名">
+          <el-input v-model="userForm.realName" placeholder="学生真实姓名" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="班级">
+          <el-select v-if="store.isAdmin" v-model="userForm.dept" allow-create filterable clearable
+                     placeholder="选择或输入班级" style="width:100%">
+            <el-option v-for="d in deptOptions" :key="d" :label="d" :value="d" />
+          </el-select>
+          <el-tag v-else type="info">{{ teacherDept || '未设置班级' }}</el-tag>
+        </el-form-item>
+        <el-form-item v-if="store.isAdmin" label="角色">
+          <el-select v-model="userForm.role" style="width:100%">
+            <el-option label="学生" value="STUDENT" />
+            <el-option label="教师" value="TEACHER" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="userForm.id ? '重置密码' : '初始密码'">
+          <el-input v-model="userForm.password" :placeholder="userForm.id ? '留空则不修改' : '留空默认 123456'" show-password />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="userVisible = false">取消</el-button>
+        <el-button type="primary" :loading="userSaving" @click="saveUser">保存</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 单个用户设置院系班级 -->
     <el-dialog v-model="deptVisible" title="设置院系 / 班级" width="440px">
@@ -193,6 +227,59 @@ function creditType(score) {
 }
 
 function onSelect(list) { selected.value = list }
+
+const userVisible = ref(false)
+const userSaving = ref(false)
+const userForm = reactive({ id: null, username: '', realName: '', dept: '', role: 'STUDENT', password: '' })
+
+function openCreate() {
+  Object.assign(userForm, { id: null, username: '', realName: '', dept: teacherDept.value || '', role: 'STUDENT', password: '' })
+  userVisible.value = true
+}
+
+function openEdit(row) {
+  Object.assign(userForm, {
+    id: row.id, username: row.username, realName: row.realName,
+    dept: row.dept || '', role: row.role, password: ''
+  })
+  userVisible.value = true
+}
+
+async function saveUser() {
+  if (!userForm.username || !userForm.realName) return ElMessage.warning('学号和姓名不能为空')
+  userSaving.value = true
+  try {
+    if (userForm.id) {
+      await http.put(`/admin/users/${userForm.id}`, userForm)
+      ElMessage.success('已保存')
+    } else {
+      const r = await http.post('/admin/users', userForm)
+      ElMessage.success(`已新增，初始密码：${r.defaultPassword}`)
+    }
+    userVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    userSaving.value = false
+  }
+}
+
+async function removeUser(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${row.realName}（${row.username}）」吗？删除后该学生无法登录，历史记录保留。`,
+      '删除学生', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch { return }
+  try {
+    await http.delete(`/admin/users/${row.id}`)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    ElMessage.error(e.message)
+  }
+}
 
 async function load() {
   const res = await http.get('/admin/users', { params: { keyword: keyword.value || undefined } })
