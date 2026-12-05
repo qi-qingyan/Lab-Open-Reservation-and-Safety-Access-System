@@ -387,4 +387,67 @@ class LabFlowIntegrationTest {
                 Map.of("dept", "乱改"), studentToken2, null);
         assertThat(denied.path("code").asInt()).isEqualTo(403);
     }
+
+    @Test
+    @Order(11)
+    @DisplayName("教师可用 Excel 批量导入学生：成功入库、非法行报错、学生无权导入")
+    void excelImport() throws Exception {
+        // 用 POI 在内存里造一个 xlsx
+        byte[] xlsx;
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             var out = new java.io.ByteArrayOutputStream()) {
+            var sheet = wb.createSheet("学生名单");
+            String[][] rows = {
+                    {"用户名", "姓名", "院系班级", "角色", "密码"},
+                    {"it_import_01", "测试学生一", "计算机应用工程专升本2班", "学生", ""},
+                    {"it_import_02", "测试学生二", "网络工程1班", "学生", "abc123"},
+                    {"bad name!", "非法用户名", "", "学生", ""},
+            };
+            for (int r = 0; r < rows.length; r++) {
+                var row = sheet.createRow(r);
+                for (int c = 0; c < rows[r].length; c++) {
+                    row.createCell(c).setCellValue(rows[r][c]);
+                }
+            }
+            wb.write(out);
+            xlsx = out.toByteArray();
+        }
+
+        org.springframework.core.io.ByteArrayResource file =
+                new org.springframework.core.io.ByteArrayResource(xlsx) {
+                    @Override
+                    public String getFilename() {
+                        return "students.xlsx";
+                    }
+                };
+
+        var body = new org.springframework.util.LinkedMultiValueMap<String, Object>();
+        body.add("file", file);
+        body.add("defaultRole", "STUDENT");
+
+        var headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        headers.setBearerAuth(teacherToken);
+
+        var resp = rest.exchange("/api/admin/users/import", HttpMethod.POST,
+                new HttpEntity<>(body, headers), String.class);
+        JsonNode node = mapper.readTree(resp.getBody());
+        assertThat(node.path("code").asInt()).isEqualTo(0);
+        assertThat(node.path("data").path("success").asInt()).isEqualTo(2);
+        assertThat(node.path("data").path("failed").asInt()).isEqualTo(1);
+        assertThat(node.path("data").path("errors").get(0).path("reason").asText()).contains("用户名");
+
+        // 默认密码 123456 能登录
+        JsonNode login = call(HttpMethod.POST, "/api/auth/login",
+                Map.of("username", "it_import_01", "password", "123456"), null, null);
+        assertThat(login.path("code").asInt()).isEqualTo(0);
+
+        // 学生无权导入
+        var stuHeaders = new HttpHeaders();
+        stuHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
+        stuHeaders.setBearerAuth(studentToken);
+        var denied = rest.exchange("/api/admin/users/import", HttpMethod.POST,
+                new HttpEntity<>(body, stuHeaders), String.class);
+        assertThat(denied.getStatusCode().value()).isEqualTo(403);
+    }
 }

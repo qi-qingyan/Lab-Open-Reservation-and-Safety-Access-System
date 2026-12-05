@@ -8,10 +8,15 @@ import com.lab.mapper.UserMapper;
 import com.lab.service.AuditService;
 import com.lab.service.CreditService;
 import com.lab.service.DemoDataService;
+import com.lab.service.ImportService;
 import com.lab.service.NoShowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +35,7 @@ public class AdminController {
     private final NoShowService noShowService;
     private final AuditService auditService;
     private final DemoDataService demoDataService;
+    private final ImportService importService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     @GetMapping("/users")
@@ -142,6 +148,30 @@ public class AdminController {
         }
         auditService.record("dept_batch", dept, "批量设置 " + updated.size() + " 人的院系班级（操作人 " + operator.username() + "）");
         return Result.ok(Map.of("updated", updated.size(), "dept", dept));
+    }
+
+    /** 下载批量导入模板（教师/管理员） */
+    @GetMapping("/users/import/template")
+    public ResponseEntity<byte[]> importTemplate() {
+        Permission.staff();
+        byte[] data = importService.template();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''"
+                        + java.net.URLEncoder.encode("学生导入模板.xlsx", java.nio.charset.StandardCharsets.UTF_8))
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(data);
+    }
+
+    /** 批量导入学生/教师账号（教师/管理员） */
+    @PostMapping("/users/import")
+    public Result<Map<String, Object>> importUsers(@RequestParam("file") MultipartFile file,
+                                                   @RequestParam(required = false, defaultValue = "STUDENT") String defaultRole) {
+        var operator = Permission.staff();
+        Map<String, Object> result = importService.importUsers(file, defaultRole);
+        auditService.record("user_import", String.valueOf(file.getOriginalFilename()),
+                "导入账号：" + result.get("message") + "（操作人 " + operator.username() + "）");
+        return Result.ok(result);
     }
 
     /** 一键生成演示数据（答辩现场铺满图表，仅管理员） */

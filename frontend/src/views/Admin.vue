@@ -3,6 +3,7 @@
     <div class="toolbar">
       <h3 style="margin:0">用户管理</h3>
       <span>
+        <el-button type="primary" plain @click="importVisible = true">导入学生（Excel）</el-button>
         <el-button v-if="store.isAdmin" @click="exportUsers">导出用户</el-button>
         <el-button v-if="selected.length" type="primary" plain @click="openBatch">
           批量设置班级（{{ selected.length }}）
@@ -78,6 +79,38 @@
       <template #footer>
         <el-button @click="batchVisible = false">取消</el-button>
         <el-button type="primary" :loading="batchLoading" @click="submitBatch">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量导入 -->
+    <el-dialog v-model="importVisible" title="批量导入学生" width="620px">
+      <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
+        title="支持 .xlsx / .xls：表头需包含「用户名」「姓名」，可选「院系班级」「角色」「密码」" />
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px">
+        <el-button link type="primary" @click="downloadTemplate">下载导入模板</el-button>
+        <span class="muted">密码留空默认 123456；角色留空默认学生</span>
+      </div>
+      <el-upload drag :show-file-list="false" :auto-upload="false" accept=".xlsx,.xls"
+                 :on-change="onFileChange">
+
+        <div class="el-upload__text">把 Excel 拖到这里，或<em>点击选择文件</em></div>
+      </el-upload>
+      <div v-if="importResult" style="margin-top:14px">
+        <el-alert :type="importResult.failed > 0 ? 'warning' : 'success'" :closable="false" show-icon>
+          <template #title>{{ importResult.message }}</template>
+          <div class="muted">共 {{ importResult.total }} 行，成功 {{ importResult.success }} 条，失败 {{ importResult.failed }} 条
+            <span v-if="importResult.defaultPassword">｜ 初始密码：{{ importResult.defaultPassword }}</span>
+          </div>
+        </el-alert>
+        <el-table v-if="importResult.errors && importResult.errors.length" :data="importResult.errors"
+                  size="small" max-height="220" style="margin-top:10px">
+          <el-table-column prop="row" label="行号" width="80" />
+          <el-table-column prop="username" label="用户名" width="160" />
+          <el-table-column prop="reason" label="失败原因" />
+        </el-table>
+      </div>
+      <template #footer>
+        <el-button @click="importVisible = false">关闭</el-button>
       </template>
     </el-dialog>
 
@@ -254,6 +287,42 @@ async function submitAdjust() {
     ElMessage.error(e.message)
   } finally {
     adjustLoading.value = false
+  }
+}
+
+const importVisible = ref(false)
+const importResult = ref(null)
+
+async function downloadTemplate() {
+  try {
+    await downloadFile('/api/admin/users/import/template', '学生导入模板.xlsx')
+  } catch (e) { ElMessage.error(e.message) }
+}
+
+async function onFileChange(uploadFile) {
+  const file = uploadFile.raw
+  if (!file) return
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('defaultRole', 'STUDENT')
+  const loading = ElMessage({ message: '正在导入…', duration: 0 })
+  try {
+    const res = await http.post('/admin/users/import', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+    importResult.value = res
+    ElMessage.closeAll()
+    if (res.success > 0) {
+      await load()
+      ElMessage.success(`成功导入 ${res.success} 条`)
+    } else {
+      ElMessage.warning(res.message || '没有可导入的数据')
+    }
+  } catch (e) {
+    ElMessage.closeAll()
+    ElMessage.error(e.message)
+  } finally {
+    loading.close()
   }
 }
 

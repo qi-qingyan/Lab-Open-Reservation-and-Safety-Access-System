@@ -30,6 +30,7 @@
 | **修改密码** | 需原密码校验，BCrypt 重新加密，改完强制重新登录 |
 | **重置密码** | 管理员可把他人（学生/教师）密码一键重置为 **123456**；管理员账号受保护，不能互相重置 |
 | **班级规划** | 教师与管理员可修改学生院系班级：单个设置 + 勾选**批量设置** |
+| **Excel 批量导入** | 教师/管理员上传 `.xlsx/.xls` 一次性导入学生（或教师）账号：表头按名称识别、逐行校验、失败行给出行号与原因、密码留空默认 123456、可下载模板 |
 | **Excel 导出** | Apache POI 导出预约记录 / 使用登记 / 用户列表 / 审计日志（`.xlsx`，中文文件名） |
 | **操作审计** | `t_audit_log` 记录登录、注册、改密、重置密码、院系调整、预约、审批、门禁、爽约、导出、用户/信用调整；管理员可筛选查看与导出 |
 | 故障报修 | 学生提交 → 管理员处理/标记修复 |
@@ -182,6 +183,8 @@ VITE_API_TARGET=http://127.0.0.1:8090 npm run dev
 | GET | `/api/export/reservations` `/usage` | **导出 Excel**（教师/管理员） |
 | GET | `/api/export/users` `/audit` | **导出 Excel**（管理员） |
 | GET | `/api/audit` | **操作审计列表**（管理员，可 `?action=` 过滤） |
+| GET | `/api/admin/users/import/template` | 下载批量导入模板（教师/管理员） |
+| POST | `/api/admin/users/import` | **批量导入账号**（multipart `file`，教师/管理员） |
 | POST/GET | `/api/faults` | 报修提交 / 列表 |
 | POST | `/api/faults/{id}/handle` | 处理报修（教师/管理员） |
 | GET | `/api/stats/overview\|labs\|trend\|hours` | 统计（教师/管理员） |
