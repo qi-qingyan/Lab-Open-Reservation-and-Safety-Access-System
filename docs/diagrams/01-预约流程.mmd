@@ -1,0 +1,53 @@
+sequenceDiagram
+    autonumber
+    participant U as 学生浏览器
+    participant A as api.js
+    participant F as JwtFilter
+    participant C as ReservationController
+    participant S as ReservationService
+    participant P as PermitService
+    participant M as Mapper/DB
+
+    U->>A: 填写实验室+日期+时段，点「提交预约」
+    A->>F: POST /api/reservations (Header: Bearer token)
+    F->>F: 解析 JWT → LoginUser 放进 SecurityContext
+    F->>C: 放行
+    C->>C: @Valid 校验 DTO（实验室/日期/时间非空）
+    C->>S: create(user, req)
+
+    S->>M: 查实验室（是否存在、启用、开放时段、容量、是否需考试）
+    M-->>S: Lab
+
+    S->>S: 校验日期（不能过去 / ≤30 天）
+    S->>S: 校验时长（开始<结束，≥30 分钟）
+    S->>S: 校验开放时段
+
+    S->>M: 查信用分
+    alt 信用分 < 60
+        S-->>C: 403 信用分不足
+    end
+
+    opt 该实验室需安全考试
+        S->>P: requireValid(userId, labId)
+        alt 无有效凭证
+            P-->>S: 403 需要先通过安全考试
+            S-->>C: 403
+        end
+    end
+
+    S->>M: 查该实验室当天的 PENDING/APPROVED 预约
+    M-->>S: 列表
+    S->>S: 区间重叠判断 start<otherEnd && otherStart<end
+    alt 有冲突
+        S-->>C: 409 时段已被占用
+    end
+
+    S->>S: 统计同时段 APPROVED 数量，是否 ≥ 容量
+    alt 人数已满
+        S-->>C: 409 该时段人数已满
+    end
+
+    S->>M: INSERT t_reservation（status=PENDING）
+    S-->>C: Reservation
+    C-->>A: Result{code:0,data:预约}
+    A-->>U: 提示「已提交，等待审批」

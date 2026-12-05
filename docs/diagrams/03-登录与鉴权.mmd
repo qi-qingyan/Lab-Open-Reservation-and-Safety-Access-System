@@ -1,0 +1,44 @@
+sequenceDiagram
+    autonumber
+    participant U as 浏览器
+    participant AC as AuthController
+    participant AS as AuthService
+    participant DB as t_user
+    participant J as JwtUtil
+
+    U->>AC: POST /api/auth/login {username, password}
+    AC->>AS: login(req)
+    AS->>DB: 按用户名查用户
+    DB-->>AS: user（含 BCrypt 密码哈希）
+
+    alt 用户不存在 / 密码不匹配
+        AS-->>AC: 401 用户名或密码错误
+    end
+    alt status = 0
+        AS-->>AC: 403 账号已停用
+    end
+    alt status = 2（教师待审核）
+        AS-->>AC: 403 等待管理员审核
+    end
+
+    AS->>J: create(userId, username, role)
+    J-->>AS: JWT（sub=userId，claims 含 role，12h 过期）
+    AS-->>AC: LoginResponse{token, role, dept...}
+    AC-->>U: 200 + token
+
+    Note over U: 前端存 localStorage，并记录到「最近登录」
+
+    U->>U: 后续请求自动带 Authorization: Bearer token
+
+    rect rgb(240, 248, 255)
+    Note over U,DB: 每个受保护请求都会经过 JwtFilter
+    U->>JwtFilter: 请求 + Bearer token
+    JwtFilter->>JwtFilter: 验签解析 → LoginUser → SecurityContext
+    alt token 缺失或非法
+        JwtFilter-->>U: 401 未登录或登录已过期
+    end
+    alt 角色不满足（Permission.staff/admin）
+        JwtFilter-->>U: 403 没有权限执行该操作
+    end
+    JwtFilter->>AC: 放行到业务接口
+    end

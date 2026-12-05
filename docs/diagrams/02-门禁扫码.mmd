@@ -1,0 +1,46 @@
+sequenceDiagram
+    autonumber
+    participant G as 闸机/门禁页
+    participant C as GateController
+    participant S as GateService
+    participant M as Mapper/DB
+
+    Note over G: 请求头 X-Gate-Key（设备密钥，不是用户 JWT）
+
+    G->>C: POST /api/gate/scan {permitNo}
+    C->>S: scan(permitNo, gateKey, gateName)
+
+    S->>S: 校验 1：设备密钥是否匹配
+    alt 密钥错误
+        S-->>C: 403 门禁设备密钥无效
+    end
+
+    S->>M: 按凭证号查 t_access_permit
+    M-->>S: permit
+    alt 凭证不存在 / 已过期 / 非 VALID
+        S->>M: INSERT t_access_log(DENY, 原因)
+        S-->>C: allowed=false
+    end
+
+    S->>M: 查当天该用户+该实验室的 APPROVED 预约
+    M-->>S: 预约列表
+
+    S->>S: 校验 4：当前时间 ∈ [开始-15min, 结束+30min]
+    alt 不在窗口内
+        S->>M: INSERT t_access_log(DENY)
+        S-->>C: allowed=false 当前时段没有已批准的预约
+    end
+
+    S->>M: 查该预约是否已有 OPEN 的 usage 记录
+    alt 已签到
+        S->>M: INSERT t_access_log(DENY)
+        S-->>C: allowed=false 请勿重复刷卡
+    end
+
+    S->>M: INSERT t_usage_record（status=OPEN，签到时间=现在）
+    S->>M: INSERT t_access_log(ENTER, 放行)
+    S-->>C: allowed=true + 用户/实验室/时段/usageId
+    C-->>G: Result{allowed:true}
+    Note over G: 闸机开闸 / 页面显示「✅ 放行并自动签到」
+
+    Note over G,S: 离场：POST /api/gate/exit<br/>找 OPEN 记录 → 算分钟 → 预约置 FINISHED → 超时扣信用分

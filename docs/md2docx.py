@@ -7,8 +7,9 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
-SRC = Path(r"C:\Users\孔子聪\projects\lab-reservation\docs\答辩演示脚本.md")
-DST = Path(r"C:\Users\孔子聪\projects\lab-reservation\docs\答辩演示脚本.docx")
+import sys
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(r"C:\Users\孔子聪\projects\lab-reservation\docs\答辩演示脚本.md")
+DST = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(r"C:\Users\孔子聪\projects\lab-reservation\docs\答辩演示脚本.docx")
 
 
 def set_cn_font(run, name="宋体", size=11, bold=False, color=None):
