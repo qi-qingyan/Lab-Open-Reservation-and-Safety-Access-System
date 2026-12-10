@@ -1,0 +1,67 @@
+erDiagram
+    t_user ||--o{ t_reservation : "提交"
+    t_user ||--o{ t_access_permit : "持有"
+    t_user ||--o{ t_exam_record : "参加"
+    t_user ||--o{ t_credit_log : "产生"
+    t_user ||--o{ t_fault_report : "报修"
+    t_user ||--o{ t_usage_record : "使用"
+    t_lab ||--o{ t_reservation : "被预约"
+    t_lab ||--o{ t_equipment : "包含"
+    t_lab ||--o{ t_exam_question : "题库"
+    t_lab ||--o{ t_access_permit : "适用"
+    t_reservation ||--o| t_usage_record : "签到产生"
+    t_reservation ||--o{ t_access_log : "核验"
+
+    t_user {
+        bigint id PK
+        varchar username UK "登录名/学号"
+        varchar role "STUDENT/TEACHER/ADMIN/DEPT"
+        varchar dept "院系班级，教师数据范围依据"
+        int credit_score "信用分 0-100"
+        tinyint status "1正常 0停用 2待审核"
+        tinyint deleted "逻辑删除"
+    }
+    t_lab {
+        bigint id PK
+        varchar name "实验室名称"
+        varchar location "位置"
+        varchar risk_level "高中普通"
+        int capacity "同时段容量"
+        varchar open_from "开放开始 HH:mm"
+        varchar open_to "开放结束 HH:mm"
+        tinyint need_exam "是否需考试"
+        tinyint active "是否启用"
+    }
+    t_reservation {
+        bigint id PK
+        bigint user_id FK
+        bigint lab_id FK
+        varchar reserve_date "yyyy-MM-dd"
+        varchar start_time "HH:mm"
+        varchar end_time "HH:mm"
+        varchar status "PENDING/APPROVED/..."
+        bigint approver_id "审批人"
+    }
+    t_access_permit {
+        bigint id PK
+        varchar permit_no UK "凭证号/二维码内容"
+        bigint user_id FK
+        bigint lab_id FK
+        varchar status "VALID/EXPIRED/REVOKED"
+        datetime expire_at "默认 +30 天"
+    }
+    t_usage_record {
+        bigint id PK
+        bigint reservation_id FK
+        datetime checkin_at
+        datetime checkout_at
+        int minutes "实际机时"
+        tinyint overtime "是否超时"
+    }
+    t_access_log {
+        bigint id PK
+        varchar permit_no
+        tinyint allowed "1放行 0拒绝"
+        varchar reason "拒绝原因"
+        datetime at
+    }

@@ -1,0 +1,41 @@
+%%{init: {"flowchart": {"wrap": false, "htmlLabels": true}}}%%
+flowchart TB
+  S1["① 门禁提交凭证号<br/>POST /api/gate/scan"]
+  S2["② 设备密钥 X-Gate-Key 校验<br/>查 t_access_permit"]
+  S3{"③ 凭证 VALID 且未过期？"}
+  S4{"④ 当天该实验室有<br/>APPROVED 预约？"}
+  S5{"⑤ 当前时间在<br/>开始−15min ~ 结束+30min？"}
+  S6{"⑥ 该预约尚未签到？"}
+  S7["⑦ 自动签到 + 写日志<br/>usage(OPEN) · access_log(ENTER)"]
+  OK["返回 allowed = true<br/>闸机放行"]
+  EXIT["离场：POST /api/gate/exit<br/>找 OPEN 记录 → 算分钟 → 预约置 FINISHED<br/>超时则 overtime=1 并扣信用分"]
+
+  R2["拒绝 403<br/>设备密钥无效"]
+  R3["拒绝<br/>凭证不存在 / 已过期"]
+  R4["拒绝<br/>当前时段没有已批准预约"]
+  R5["拒绝<br/>不在时段窗口内"]
+  R6["拒绝<br/>已签到，请勿重复刷卡"]
+  L["写拒绝日志（含原因）"]
+
+  S1 --> S2 --> S3
+  S3 -- 否 --> R3 --> L
+  S3 -- 是 --> S4
+  S4 -- 否 --> R4 --> L
+  S4 -- 是 --> S5
+  S5 -- 否 --> R5 --> L
+  S5 -- 是 --> S6
+  S6 -- 否 --> R6 --> L
+  S6 -- 是 --> S7 --> OK
+  OK -.-> EXIT
+  S2 -.-> R2
+
+  classDef step fill:#eef3fb,stroke:#2f6fb0,color:#16233a
+  classDef check fill:#fff8eb,stroke:#f79009,color:#5a3a00
+  classDef deny fill:#fff1f3,stroke:#b42318,color:#8a1229
+  classDef ok fill:#f2fbf6,stroke:#12b76a,color:#0b5c36
+  classDef note fill:#f5f7fb,stroke:#8b93a7,color:#33415c
+  class S1,S2,S7 step
+  class S3,S4,S5,S6 check
+  class R2,R3,R4,R5,R6,L deny
+  class OK ok
+  class EXIT note

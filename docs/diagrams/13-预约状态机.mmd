@@ -1,0 +1,31 @@
+stateDiagram-v2
+  [*] --> PENDING : 学生提交预约
+  PENDING --> APPROVED : 教师/管理员审批通过
+  PENDING --> REJECTED : 教师/管理员驳回
+  PENDING --> CANCELLED : 学生取消
+  APPROVED --> FINISHED : 门禁签到 + 签退
+  APPROVED --> MISSED : 结束+30min 无签到（自动判定）
+  APPROVED --> CANCELLED : 取消
+  REJECTED --> [*]
+  CANCELLED --> [*]
+  FINISHED --> [*]
+  MISSED --> [*]
+
+  note right of PENDING
+    可被审批或取消；
+    同一时段冲突判定只统计
+    PENDING / APPROVED 两种状态
+  end note
+
+  note right of MISSED
+    判定条件：状态 APPROVED
+    且 结束时间+30min 已过
+    且 无任何 usage 记录
+    处理：信用分 -10
+  end note
+
+  note right of FINISHED
+    由签退触发：
+    写入 checkout_at 与 minutes
+    超时则 overtime=1，信用分 -5
+  end note

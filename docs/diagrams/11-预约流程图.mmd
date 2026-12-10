@@ -1,0 +1,43 @@
+%%{init: {"flowchart": {"wrap": false, "htmlLabels": true}}}%%
+flowchart TB
+  subgraph L["校验阶段（Service.create 前半段）"]
+    direction TB
+    S1["① 提交预约申请<br/>JWT · 参数 · 角色"]
+    S2["② 基础校验<br/>实验室启用 · 日期 ≤30 天<br/>时长 ≥30 分钟 · 开放时段"]
+    S3{"③ 信用分 ≥ 60？"}
+    S4{"④ 高危实验室需凭证？"}
+  end
+
+  subgraph R["判定与落库（Service.create 后半段）"]
+    direction TB
+    S5{"⑤ 同时段存在重叠预约？"}
+    S6{"⑥ 已批准数 < 容量？"}
+    S7["⑦ 写入预约 PENDING"]
+    OK["返回预约对象<br/>等待审批"]
+  end
+
+  D1["拒绝 403 信用分不足"]
+  D2["拒绝 403 需先考试"]
+  D3["拒绝 409 时段被占用"]
+  D4["拒绝 409 人数已满"]
+
+  S1 --> S2 --> S3
+  S3 -- 否 --> D1
+  S3 -- 是 --> S4
+  S4 -- 否 --> D2
+  S4 -- 是 --> S5
+  S5 -- 是 --> D3
+  S5 -- 否 --> S6
+  S6 -- 否 --> D4
+  S6 -- 是 --> S7 --> OK
+
+  classDef step fill:#eef3fb,stroke:#2f6fb0,color:#16233a
+  classDef check fill:#fff8eb,stroke:#f79009,color:#5a3a00
+  classDef deny fill:#fff1f3,stroke:#b42318,color:#8a1229
+  classDef ok fill:#f2fbf6,stroke:#12b76a,color:#0b5c36
+  classDef box fill:#fbfcff,stroke:#b9c6dd,color:#22304a
+  class S1,S2,S7 step
+  class S3,S4,S5,S6 check
+  class D1,D2,D3,D4 deny
+  class OK ok
+  class L,R box

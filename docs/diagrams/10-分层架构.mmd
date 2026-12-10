@@ -1,0 +1,12 @@
+%%{init: {"flowchart": {"wrap": false, "htmlLabels": true}}}%%
+flowchart TB
+  P["<b>表现层</b>　Vue 3 + Element Plus + ECharts + Vant(H5) ｜ PC：实验室·预约·审批·凭证·门禁·统计·用户管理 ｜ H5：查看·预约·凭证·签到"]
+  G["<b>接入层</b>　Spring Boot 静态托管 / Nginx（可选） ｜ 静态资源托管 ｜ 反向代理与 HTTPS ｜ 统一异常页与访问日志"]
+  A["<b>应用层</b>　Spring Boot 3 · MyBatis-Plus · Spring Security + JWT ｜ 认证权限 ｜ 准入 ｜ 预约 ｜ 门禁 ｜ 使用信用 ｜ 统计导出"]
+  S["<b>支撑服务层</b>　审计服务（操作留痕） ｜ 定时任务（爽约判定） ｜ 文件与报表（POI 导入导出） ｜ 凭证二维码（ZXing 本地生成）"]
+  D["<b>数据层</b>　MySQL 8.0（12 张业务表） ／ H2 文件库（本地演示，随程序目录迁移） ｜ 备份：导出 Excel + 数据目录整体复制"]
+
+  P --> G --> A --> S --> D
+
+  classDef layer fill:#eef3fb,stroke:#2f6fb0,color:#16233a
+  class P,G,A,S,D layer
