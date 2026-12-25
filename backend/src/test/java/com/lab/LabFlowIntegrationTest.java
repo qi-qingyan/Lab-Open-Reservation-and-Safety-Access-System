@@ -164,6 +164,22 @@ class LabFlowIntegrationTest {
     @Order(4)
     @DisplayName("学生不能审批，教师可以审批通过")
     void approve() {
+        JsonNode registered = call(HttpMethod.POST, "/api/auth/register",
+                Map.of("username", "it_cancel_other", "password", "abc123456",
+                        "realName", "取消权限测试", "role", "STUDENT"), null, null);
+        assertThat(registered.path("code").asInt()).isEqualTo(0);
+        String otherStudentToken = registered.path("data").path("token").asText();
+        assertThat(otherStudentToken).isNotBlank();
+
+        JsonNode forbiddenCancel = call(HttpMethod.POST,
+                "/api/reservations/" + gateReservationId + "/cancel", Map.of(), otherStudentToken, null);
+        assertThat(forbiddenCancel.path("code").asInt()).isEqualTo(403);
+
+        JsonNode invalidDecision = call(HttpMethod.POST,
+                "/api/reservations/" + gateReservationId + "/decision",
+                Map.of("action", "approved"), teacherToken, null);
+        assertThat(invalidDecision.path("code").asInt()).isEqualTo(400);
+
         JsonNode self = call(HttpMethod.POST, "/api/reservations/" + gateReservationId + "/decision",
                 Map.of("action", "approve"), studentToken, null);
         assertThat(self.path("code").asInt()).isEqualTo(403);
@@ -283,6 +299,13 @@ class LabFlowIntegrationTest {
             }
         }
         assertThat(missed).isTrue();
+
+        // 重跑必须幂等：已转为 MISSED 的预约不能再次扣分。
+        JsonNode rerun = call(HttpMethod.POST, "/api/admin/noshow/run", Map.of(), adminToken, null);
+        assertThat(rerun.path("data").path("handled").asInt()).isZero();
+        int afterRerun = call(HttpMethod.GET, "/api/auth/me", null, studentToken, null)
+                .path("data").path("creditScore").asInt();
+        assertThat(afterRerun).isEqualTo(after);
     }
 
     @Test

@@ -33,7 +33,8 @@ public class ReservationService {
 
     @Transactional
     public Reservation create(CurrentUser user, ReservationRequest req) {
-        Lab lab = labMapper.selectById(req.getLabId());
+        // Serialize reservation checks per lab so concurrent requests cannot both pass the overlap check.
+        Lab lab = labMapper.selectByIdForUpdate(req.getLabId());
         if (lab == null || lab.getActive() == null || lab.getActive() == 0) {
             throw new BizException(404, "实验室不存在或已停用");
         }
@@ -126,6 +127,10 @@ public class ReservationService {
 
     @Transactional
     public void decide(Long id, String action, CurrentUser approver) {
+        String act = action == null ? "" : action.trim();
+        if (!"approve".equalsIgnoreCase(act) && !"reject".equalsIgnoreCase(act)) {
+            throw new BizException(400, "action 只能是 approve 或 reject");
+        }
         Reservation r = reservationMapper.selectById(id);
         if (r == null) {
             throw new BizException(404, "预约不存在");
@@ -136,10 +141,36 @@ public class ReservationService {
         if (r.getUserId().equals(approver.id())) {
             throw new BizException(403, "不能审批自己的预约");
         }
-        r.setStatus("approve".equalsIgnoreCase(action) ? "APPROVED" : "REJECTED");
-        r.setApproverId(approver.id());
-        r.setApprovedAt(LocalDateTime.now());
-        reservationMapper.updateById(r);
+        if ("approve".equalsIgnoreCase(act)) {
+            // Same lock order as create(): the lab row is the serialization point for conflicts.
+            Lab lab = labMapper.selectByIdForUpdate(r.getLabId());
+            if (lab == null) {
+                throw new BizException(404, "实验室不存在或已删除");
+            }
+            if (lab.getActive() == null || lab.getActive() == 0) {
+                throw new BizException(409, "实验室已停用，无法批准");
+            }
+            // 当前读（FOR UPDATE）避免 MySQL 可重复读快照漏看持锁期间并发提交的预约。
+            List<Reservation> same = reservationMapper.selectActiveOverlappingForUpdate(
+                    r.getLabId(), r.getReserveDate(), r.getId());
+            boolean overlaps = same.stream().anyMatch(other ->
+                    minutes(r.getStartTime()) < minutes(other.getEndTime())
+                            && minutes(other.getStartTime()) < minutes(r.getEndTime()));
+            if (overlaps) {
+                throw new BizException(409, "该时段已被占用，无法批准");
+            }
+        }
+
+        String nextStatus = "approve".equalsIgnoreCase(act) ? "APPROVED" : "REJECTED";
+        int updated = reservationMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Reservation>()
+                .eq(Reservation::getId, id)
+                .eq(Reservation::getStatus, "PENDING")
+                .set(Reservation::getStatus, nextStatus)
+                .set(Reservation::getApproverId, approver.id())
+                .set(Reservation::getApprovedAt, LocalDateTime.now()));
+        if (updated != 1) {
+            throw new BizException(409, "预约状态已变化，请刷新后重试");
+        }
     }
 
     @Transactional
@@ -148,13 +179,17 @@ public class ReservationService {
         if (r == null) {
             throw new BizException(404, "预约不存在");
         }
-        if (!"STUDENT".equals(user.role()) && !r.getUserId().equals(user.id())) {
+        boolean owner = r.getUserId().equals(user.id());
+        boolean admin = "ADMIN".equals(user.role());
+        if (!owner && !admin) {
             throw new BizException(403, "只能取消自己的预约");
         }
-        if (List.of("CANCELLED", "FINISHED", "MISSED").contains(r.getStatus())) {
-            throw new BizException(409, "该预约已结束，无法取消");
+        int updated = reservationMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Reservation>()
+                .eq(Reservation::getId, id)
+                .in(Reservation::getStatus, List.of("PENDING", "APPROVED"))
+                .set(Reservation::getStatus, "CANCELLED"));
+        if (updated != 1) {
+            throw new BizException(409, "该预约当前状态无法取消");
         }
-        r.setStatus("CANCELLED");
-        reservationMapper.updateById(r);
     }
 }

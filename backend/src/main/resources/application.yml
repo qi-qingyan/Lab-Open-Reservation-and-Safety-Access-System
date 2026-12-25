@@ -20,10 +20,11 @@ mybatis-plus:
 
 lab:
   jwt:
-    secret: "lab-reservation-jwt-secret-key-change-me-in-production-0123456789"
-    expire-hours: 12
+    # 生产/公网部署请通过环境变量覆盖；默认值仅用于本地演示与便携版
+    secret: ${LAB_JWT_SECRET:lab-reservation-jwt-secret-key-change-me-in-production-0123456789}
+    expire-hours: ${LAB_JWT_EXPIRE_HOURS:12}
   gate:
-    key: "LAB-GATE-DEMO-KEY"
+    key: ${LAB_GATE_KEY:LAB-GATE-DEMO-KEY}
   credit:
     min-to-reserve: 60
     miss-penalty: 10

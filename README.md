@@ -271,7 +271,7 @@ mvn test
 | 7 | 爽约判定 | 过期未签到 → `MISSED`、信用分 **-10** |
 | 8 | 权限隔离 | 学生访问统计/门禁记录 **403**，教师 **200** |
 
-最近一次运行结果：**Tests run: 8, Failures: 0, Errors: 0, Skipped: 0**（约 9.3 秒）。
+最近一次运行结果：**Tests run: 15, Failures: 0, Errors: 0, Skipped: 0**（约 18 秒）。
 
 ### 前端单元测试（Vitest）
 
@@ -285,7 +285,25 @@ npm test
 | `src/utils/format.test.js` | 预约状态/风险等级/角色/故障状态映射、机时格式化、**预约时段校验**（至少 30 分钟、开始早于结束） |
 | `src/components/StatusTag.test.js` | `StatusTag` 组件渲染、标签类型、未知状态兜底、props 变更重渲染（Element Plus 用轻量桩替代） |
 
-最近一次运行结果：**Test Files 2 passed · Tests 14 passed**（约 2.9 秒）。
+最近一次运行结果：**Test Files 2 passed · Tests 14 passed**。
+
+## 安全与并发加固（2026-12-25）
+
+以下改动由 **Team Studio 工作台**（DSH + ChatGPT/Codex + Gemini/Antigravity）协作完成：
+
+| 项目 | 改动 |
+| --- | --- |
+| 预约取消越权（IDOR） | `ReservationService.cancel` 改为仅预约本人或 `ADMIN` 可取消；使用 `WHERE id=? AND status IN ('PENDING','APPROVED')` 条件更新，并发/终态返回 409 |
+| 审批并发与非法动作 | `decide` 仅接受 `approve` / `reject`（忽略大小写和首尾空格），其余返回 400；对实验室行加 `FOR UPDATE` 锁并做 `FOR UPDATE` 当前读冲突复查；`WHERE status='PENDING'` 条件更新，重复审批返回 409 |
+| 预约创建并发 | `create` 通过 `SELECT ... FOR UPDATE` 锁定实验室行，串行化同时段冲突检查 |
+| 爽约判定幂等 | 每条预约独立事务（`TransactionTemplate` + `REQUIRES_NEW`）；仅当条件更新 `APPROVED → MISSED` 成功（行数=1）才扣信用分，重复扫描/重复触发不重复扣分 |
+| 信用分并发 | `CreditService.change` 改为原子 SQL：`LEAST(100, GREATEST(0, credit_score + delta))`，避免读改写丢失更新 |
+| 密钥外置 | `application.yml` 支持环境变量覆盖：`LAB_JWT_SECRET`、`LAB_JWT_EXPIRE_HOURS`、`LAB_GATE_KEY`（默认值仅供本地演示/便携版，生产部署务必覆盖） |
+| 前端缓存优化 | Vite 构建使用 `manualChunks` 拆分 `vendor-vue` / `vendor-element-plus` / `vendor-echarts` / `vendor`，业务代码变更时无需重新下载大依赖 |
+
+回归测试由 `LabFlowIntegrationTest` 覆盖（15 项）：学生取消他人预约 403、非法审批动作 400、爽约重跑幂等不重复扣分等；前端 14 项 Vitest 通过，`npm run build` 通过。
+
+> 说明：本项目仍有演示用默认账号与默认密钥（README 的 DISCLAIMER 已声明未经审计、勿直接用于生产）。公网部署前请修改默认密码、设置上述环境变量并使用 MySQL。
 
 ## 许可
 

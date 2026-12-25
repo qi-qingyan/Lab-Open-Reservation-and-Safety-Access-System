@@ -26,13 +26,12 @@ public class CreditService {
     /** 调整信用分（可为负），并记录原因 */
     @Transactional
     public int change(Long userId, int delta, String reason) {
+        // 原子 SQL 更新，避免并发扣分/加分时用旧值覆盖新值；[0,100] 钳制在 SQL 内完成。
+        userMapper.addCredit(userId, delta);
         User user = userMapper.selectById(userId);
         if (user == null) {
             throw new BizException(404, "用户不存在");
         }
-        int score = Math.max(0, Math.min(100, user.getCreditScore() + delta));
-        user.setCreditScore(score);
-        userMapper.updateById(user);
 
         CreditLog log = new CreditLog();
         log.setUserId(userId);
@@ -40,7 +39,7 @@ public class CreditService {
         log.setReason(reason);
         log.setCreatedAt(LocalDateTime.now());
         creditLogMapper.insert(log);
-        return score;
+        return user.getCreditScore();
     }
 
     public void ensureCanReserve(Long userId) {
